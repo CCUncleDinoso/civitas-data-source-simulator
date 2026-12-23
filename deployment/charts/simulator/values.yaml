@@ -17,7 +17,7 @@ generator:
   webhookCaSecret: ""
   # Server tls.crt and tls.key for REST HTTPS on 4443.
   restTlsSecret: ""
-  # Optional Secret with ca.crt to verify client certificates for mTLS sources.
+  # Optional Secret with ca.crt to verify client certificates for mTLS sources. Requires restTlsSecret.
   restClientCaSecret: ""
   replicaCount: 1
   image:

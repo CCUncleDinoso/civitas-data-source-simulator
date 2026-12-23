@@ -2,7 +2,9 @@ import { afterEach, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/server/session", () => ({ getAccessToken: async () => "test" }));
-vi.mock("@/lib/portal-datastructures", () => ({ PORTAL_DATA_STRUCTURES: [] }));
+vi.mock("@/lib/portal-datastructures", () => ({
+  PORTAL_DATA_STRUCTURES: [{ urn: "urn:core:example", name: "Beispiel" }],
+}));
 vi.mock("@/lib/server/portal", () => import("../ui/lib/server/portal.js"));
 
 afterEach(() => {
@@ -40,8 +42,24 @@ it("returns a notice for an unavailable portal data structure", async () => {
     vi.fn(async () => Response.json({ detail: "Portal offline" }, { status: 503 })),
   );
   const { findDataStructure } = await import("../ui/lib/server/datastructures.js");
-  expect(await findDataStructure("urn:core:test")).toMatchObject({
+  const missing = await findDataStructure("urn:core:test");
+  expect(missing).toMatchObject({
     structure: undefined,
     notice: expect.stringContaining("Portal offline"),
   });
+  expect(missing.notice).toContain("manuell ergänzen");
+  expect(missing.notice).not.toContain("Beispiele");
+});
+
+it("identifies example fields even when their URN matches the requested structure", async () => {
+  vi.stubEnv("PORTAL_BACKEND_BASE_URL", "https://portal.example.org");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ detail: "Portal offline" }, { status: 503 })),
+  );
+  const { findDataStructure } = await import("../ui/lib/server/datastructures.js");
+  const result = await findDataStructure("urn:core:example");
+  expect(result.structure?.name).toBe("Beispiel");
+  expect(result.notice).toContain("Portal offline");
+  expect(result.notice).toContain("Beispielstruktur");
 });

@@ -337,7 +337,7 @@ export function SimulationEditor({
       {fromDataStructure ? (
         <div className="mb-4 flex items-center gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm">
           <Database className="size-4 text-muted-foreground" />
-          Felder aus der Portal-Datenstruktur <span className="font-medium">{fromDataStructure}</span> vorbelegt. Jeder
+          Felder aus der Datenstruktur <span className="font-medium">{fromDataStructure}</span> vorbelegt. Jeder
           Generator ist ein Vorschlag – anpassen, was nicht passt.
         </div>
       ) : null}

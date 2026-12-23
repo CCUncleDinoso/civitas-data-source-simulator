@@ -154,3 +154,13 @@ it("redacts a token before clipping detail and serializing nested violations", a
     expect(stats.error).not.toContain("sens");
   }
 });
+
+it("redacts JSON embedded in a webhook problem string", async () => {
+  vi.stubEnv("WEBHOOK_ALLOWED_ORIGINS", origin);
+  const secret = 'se"c\\ret';
+  const detail = "got " + JSON.stringify({ token: secret });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ detail }, { status: 422 })));
+  const stats = new Delivery();
+  await deliver({ ...webhook, secret }, [{}], stats, new AbortController().signal);
+  expect(stats.error).toBe('HTTP 422 got {"token":"***"}');
+});

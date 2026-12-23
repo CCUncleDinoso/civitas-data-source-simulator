@@ -1,3 +1,6 @@
+{{- if and .Values.generator.restClientCaSecret (not .Values.generator.restTlsSecret) -}}
+{{- fail "generator.restClientCaSecret requires generator.restTlsSecret to enable the HTTPS listener" -}}
+{{- end -}}
 {{- $name := include "simulator.generatorName" . -}}
 apiVersion: apps/v1
 kind: Deployment

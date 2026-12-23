@@ -24,7 +24,7 @@ export async function getDataStructures(): Promise<StructureResult> {
     return {
       structures: PORTAL_DATA_STRUCTURES,
       source: "examples",
-      notice: "Kein Portal konfiguriert (PORTAL_BACKEND_BASE_URL). Gezeigt werden Beispiele.",
+      notice: "Kein Portal konfiguriert (PORTAL_BACKEND_BASE_URL).",
     };
   }
   try {
@@ -38,7 +38,7 @@ export async function getDataStructures(): Promise<StructureResult> {
     return {
       structures: PORTAL_DATA_STRUCTURES,
       source: "examples",
-      notice: `Portal nicht gelesen: ${detail} Gezeigt werden Beispiele.`,
+      notice: `Das Portal konnte nicht gelesen werden. ${detail}`,
     };
   }
 }
@@ -50,12 +50,16 @@ export async function getDataStructures(): Promise<StructureResult> {
  */
 export async function findDataStructure(urn?: string) {
   if (!urn) return { structure: undefined, notice: null };
-  const { structures, notice } = await getDataStructures();
+  const { structures, source, notice } = await getDataStructures();
   const structure =
     structures.find((s) => s.urn === urn) ?? structures.find((s) => logicalUrn(s.urn) === logicalUrn(urn));
   return {
     structure,
-    notice: structure ? null : (notice ?? "Datenstruktur nicht gefunden. Bitte die Felder manuell ergänzen."),
+    notice: !structure
+      ? (notice ?? "Datenstruktur nicht gefunden.") + " Bitte die Felder manuell ergänzen."
+      : source === "examples"
+        ? notice + " Die Felder stammen aus einer mitgelieferten Beispielstruktur."
+        : null,
   };
 }
 

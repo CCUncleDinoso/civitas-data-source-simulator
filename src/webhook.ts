@@ -87,6 +87,14 @@ export async function deliver(t: Webhook, rows: Record<string, unknown>[], stats
   else if (t.auth !== "none") headers.set("Authorization", "Bearer " + t.secret);
   stats.payload = envelope(t.array || rows.length > 1 ? rows : rows[0], t.recordsPath);
   const body = JSON.stringify(stats.payload);
+  // A receiver may include a serialized request inside a JSON problem string.
+  const secret = t.secret;
+  const escaped = secret && JSON.stringify(secret).slice(1, -1);
+  const redact = (value: string) => {
+    if (!secret) return value;
+    if (escaped && escaped !== secret) value = value.replaceAll(escaped, "***");
+    return value.replaceAll(secret, "***");
+  };
   for (let attempt = 0; !signal.aborted; attempt++) {
     const start = Date.now();
     stats.requests++;
@@ -102,7 +110,6 @@ export async function deliver(t: Webhook, rows: Record<string, unknown>[], stats
         signal: AbortSignal.any([signal, AbortSignal.timeout(t.timeoutMs ?? 10000)]),
       });
       stats.status = response.status;
-      const redact = (value: string) => (t.secret ? value.replaceAll(t.secret, "***") : value);
       stats.requestId = redact(response.headers.get("x-request-id") ?? "") || null;
       if (response.ok) {
         stats.accepted++;

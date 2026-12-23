@@ -18,7 +18,7 @@ export default async function DataStructuresPage() {
       <DataStructureList
         structures={structures}
         source={source}
-        notice={notice}
+        notice={notice ? notice + " Gezeigt werden Beispiele." : null}
         simulations={simulations}
       />
     </>
