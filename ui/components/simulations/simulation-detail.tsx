@@ -14,14 +14,21 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { toDraft, toJson } from "@/lib/api-json";
-import { removeSimulation, switchSimulation } from "@/lib/client";
+import { connector } from "@/lib/http";
+import { testWebhook, removeSimulation, switchSimulation } from "@/lib/client";
 import { formatCadence, formatDateTime, formatNumber, formatRelative } from "@/lib/format";
 import type { SimulationDetail as Detail } from "@/lib/types";
 import { useSimulationStream } from "@/lib/use-poll";
 
 const POLL_MS = 2000;
 
-export function SimulationDetail({ initial, initialView = "fields" }: { initial: Detail; initialView?: "fields" | "json" }) {
+export function SimulationDetail({
+  initial,
+  initialView = "fields",
+}: {
+  initial: Detail;
+  initialView?: "fields" | "json";
+}) {
   const router = useRouter();
   const { sim, setSim, events, clearEvents, error } = useSimulationStream(initial.id, initial, POLL_MS);
   const [view, setView] = useState<"fields" | "json">(initialView);
@@ -69,22 +76,46 @@ export function SimulationDetail({ initial, initialView = "fields" }: { initial:
   ];
 
   const mono = (text: string) => <span className="font-mono text-xs">{text}</span>;
+  const t = sim.input?.transport;
+  const d = sim.delivery;
   const where: { label: string; value: React.ReactNode }[] =
     sim.transport === "mqtt"
       ? [
           { label: "Broker", value: mono(sim.target) },
           { label: "Topic", value: mono(sim.topic ?? "") },
         ]
-      : sim.transport === "rest"
+      : sim.transport === "webhook"
         ? [
-            // The platform needs the generator's own address in front; it differs per deployment.
-            { label: "Abruf beim Generator", value: mono(`GET ${sim.target}`) },
-            { label: "Antwort", value: "JSON-Liste, bei jedem Abruf ganz, ohne Login und ohne Seiten" },
+            { label: "Webhook", value: mono(sim.target) },
+            { label: "Requests / Datensätze gesendet", value: [d?.requests ?? 0, d?.sentRecords ?? 0].join(" / ") },
+            {
+              label: "Angenommen / abgelehnt / Verbindungsfehler",
+              value: [d?.accepted ?? 0, d?.rejected ?? 0, d?.failed ?? 0].join(" / "),
+            },
+            {
+              label: "Letzte Antwort",
+              value: d ? [d.status ?? "–", d.durationMs + " ms", d.requestId].filter(Boolean).join(" · ") : "–",
+            },
           ]
-        : [
-            { label: "Datenbank", value: mono("DEMO_DB_DSN (Generator-Konfiguration)") },
-            { label: "Tabelle", value: mono(sim.target) },
-          ];
+        : sim.transport === "rest"
+          ? [
+              // The platform needs the generator's own address in front; it differs per deployment.
+              {
+                label: "Abruf beim Generator",
+                value: mono(`${t?.kind === "rest" ? (t.method ?? "GET") : "GET"} ${sim.target}`),
+              },
+              {
+                label: "Antwort",
+                value:
+                  t?.kind === "rest"
+                    ? `JSON · Auth: ${t.auth ?? "none"} · Pagination: ${t.pagination ?? "none"}`
+                    : "JSON",
+              },
+            ]
+          : [
+              { label: "Datenbank", value: mono("DEMO_DB_DSN (Generator-Konfiguration)") },
+              { label: "Tabelle", value: mono(sim.target) },
+            ];
 
   const facts: { label: string; value: React.ReactNode }[] = [
     ...belongsTo,
@@ -93,7 +124,12 @@ export function SimulationDetail({ initial, initialView = "fields" }: { initial:
     { label: "Takt", value: formatCadence(sim) },
     { label: "Erzeugt", value: formatDateTime(sim.createdAt) },
     {
-      label: sim.transport === "mqtt" ? "Nachrichten gesendet" : "Zeilen geschrieben",
+      label:
+        sim.transport === "mqtt"
+          ? "Nachrichten gesendet"
+          : sim.transport === "webhook"
+            ? "Datensätze angenommen"
+            : "Zeilen geschrieben",
       value: formatNumber(sim.publishedCount),
     },
     {
@@ -101,7 +137,7 @@ export function SimulationDetail({ initial, initialView = "fields" }: { initial:
       value: `${formatRelative(sim.lastPublishedAt)}${sim.lastPublishedAt ? ` · ${formatDateTime(sim.lastPublishedAt)}` : ""}`,
     },
   ];
-  if (sim.transport !== "mqtt") {
+  if (sim.transport === "rest" || sim.transport === "sql") {
     facts.push({
       label: sim.transport === "rest" ? "Listenlänge" : "Tabellenfüllung",
       value:
@@ -126,13 +162,16 @@ export function SimulationDetail({ initial, initialView = "fields" }: { initial:
             <h1 className="text-2xl">{sim.name ?? sim.id}</h1>
             <StatusBadge sim={sim} />
           </div>
-          {sim.description ? (
-            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{sim.description}</p>
-          ) : null}
+          {sim.description ? <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{sim.description}</p> : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <label className="flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm">
-            <Switch checked={sim.enabled} disabled={busy} onCheckedChange={(v) => void toggle(v)} label="Simulation aktiv" />
+            <Switch
+              checked={sim.enabled}
+              disabled={busy}
+              onCheckedChange={(v) => void toggle(v)}
+              label="Simulation aktiv"
+            />
             {sim.enabled ? "Aktiv" : "Pausiert"}
           </label>
           <Button variant="outline" size="sm" asChild disabled={!draft}>
@@ -156,7 +195,7 @@ export function SimulationDetail({ initial, initialView = "fields" }: { initial:
         <div className="mb-5 flex items-start gap-2 rounded-md border border-error/40 bg-error/10 px-3 py-2 text-sm">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />
           <div>
-            <span className="font-medium">{actionError ?? error ? "Fehler." : "Senden fehlgeschlagen."}</span>{" "}
+            <span className="font-medium">{(actionError ?? error) ? "Fehler." : "Senden fehlgeschlagen."}</span>{" "}
             <span className="font-mono text-xs">{actionError ?? error ?? sim.lastError}</span>
           </div>
         </div>
@@ -176,13 +215,50 @@ export function SimulationDetail({ initial, initialView = "fields" }: { initial:
             </dl>
           </Card>
 
+          {t?.kind === "rest" && (
+            <Card>
+              <CardHeader
+                title="Konfiguration für CIVITAS/CORE"
+                description="Generator-Adresse und Zugangsdaten ersetzen."
+              />
+              <JsonView json={JSON.stringify(connector(t, sim.target, sim.name ?? sim.id), null, 2)} />
+            </Card>
+          )}
+          {sim.transport === "webhook" && (
+            <Card>
+              <CardHeader
+                title="Webhook"
+                description="Der Test sendet einmal an das echte Ziel, auch bei pausierter Simulation."
+              />
+              <div className="p-4">
+                <Button
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    setActionError(null);
+                    try {
+                      const result = await testWebhook(sim.id);
+                      setSim((current) => ({ ...current, ...result }));
+                    } catch (e) {
+                      setActionError(String(e));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  Testnachricht senden
+                </Button>
+                {d && <pre className="mt-3 max-h-72 overflow-auto text-xs">{JSON.stringify(d.payload, null, 2)}</pre>}
+              </div>
+            </Card>
+          )}
           <Card className="overflow-hidden">
             <CardHeader
               title={view === "fields" ? "Datenstruktur" : "Konfiguration (JSON)"}
               description={
                 view === "json"
                   ? "Expertenansicht: genau das, was die Control-API des Generators entgegennimmt."
-                  : sim.transport === "mqtt"
+                  : sim.transport === "mqtt" || sim.transport === "webhook"
                     ? "So sieht jede gesendete Nachricht aus – im eigenen Format des Use Case, nicht in SensorThings."
                     : sim.transport === "rest"
                       ? "So sieht jeder Eintrag der Liste aus, die die Plattform abruft."

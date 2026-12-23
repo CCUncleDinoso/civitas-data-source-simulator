@@ -33,6 +33,7 @@ export function StatusBadge({ sim }: { sim: SimulationStatus }) {
 }
 
 export function TransportBadge({ sim }: { sim: SimulationStatus }) {
+  if (sim.transport === "webhook") return <Badge>Webhook</Badge>;
   if (sim.transport === "mqtt") return <Badge variant="mqtt">MQTT</Badge>;
   return sim.transport === "rest" ? <Badge variant="rest">REST</Badge> : <Badge variant="sql">SQL</Badge>;
 }

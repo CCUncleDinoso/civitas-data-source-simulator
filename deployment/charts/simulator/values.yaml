@@ -11,6 +11,10 @@ global:
 
 # --- The control API (never reached by a browser) --------------------------
 generator:
+  # Exact target origins, e.g. ["https://api.example.org"]. Empty disables sending.
+  webhookAllowedOrigins: []
+  # Optional Secret with tls.crt, tls.key and ca.crt for the mTLS listener on 4443.
+  restTlsSecret: ""
   replicaCount: 1
   image:
     repository: civitas-demo-data-generator

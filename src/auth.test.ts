@@ -89,12 +89,12 @@ describe("createAuthMiddleware", () => {
     expect((await call(middleware, undefined, "/healthz")).passed).toBe(true);
   });
 
-  it("lets the platform fetch REST rows without a token, and only fetch", async () => {
+  it("does not exempt paths outside the dedicated REST router", async () => {
     const middleware = createAuthMiddleware({ issuer: ISSUER }, async () => {
       throw new Error("should not be consulted");
     });
-    expect((await call(middleware, undefined, "/data/baeume")).passed).toBe(true);
-    expect((await call(middleware, undefined, "/data/baeume", "HEAD")).passed).toBe(true);
+    expect((await call(middleware, undefined, "/data/baeume")).status).toBe(401);
+    expect((await call(middleware, undefined, "/data/baeume", "HEAD")).status).toBe(401);
     expect((await call(middleware, undefined, "/data/baeume", "DELETE")).status).toBe(401);
     expect((await call(middleware, undefined, "/database")).status).toBe(401);
   });

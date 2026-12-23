@@ -7,6 +7,7 @@ import { AlertTriangle, ArrowLeft, Check, Database, Plus, Save } from "lucide-re
 
 import { PageBody } from "@/components/layout/page-body";
 import { FieldEditor } from "@/components/simulations/field-editor";
+import { HttpFields } from "./http-fields";
 import { SamplePreview } from "@/components/simulations/sample-preview";
 import { ViewToggle } from "@/components/simulations/simulation-detail";
 import { Button } from "@/components/ui/button";
@@ -75,7 +76,8 @@ const WRITE_MODES: { mode: WriteMode; label: string }[] = [
 const TRANSPORT_LABEL: Record<Transport["kind"], string> = {
   mqtt: "MQTT-Nachrichten",
   sql: "SQL-Tabelle",
-  rest: "REST-Schnittstelle",
+  rest: "REST",
+  webhook: "Webhook",
 };
 
 /** Empty means the service's default; anything typed must be a whole number in range. */
@@ -84,11 +86,7 @@ function rowsError(value: number | undefined, from: number, to: number): string 
   return `Eine ganze Zahl von ${from} bis ${to.toLocaleString("de-DE")}.`;
 }
 
-function maxRowsError(
-  value: number | undefined,
-  transport: Transport["kind"],
-  replaceAt?: number,
-): string | undefined {
+function maxRowsError(value: number | undefined, transport: Transport["kind"], replaceAt?: number): string | undefined {
   if (value === undefined || Number.isNaN(value)) {
     return transport === "rest"
       ? "Pflicht: jeder Abruf liefert die ganze Liste."
@@ -108,7 +106,9 @@ function validate(draft: SimulationDraft): string[] {
   const fill = hasRows(draft.transport) && draft.scenario.cadence === "fillToLimit";
   const replace = !fill && draft.scenario.writeMode === "replace";
   if (!draft.name.trim()) errors.push("Ein Name fehlt.");
-  if (draft.transport.kind === "mqtt") {
+  if (draft.transport.kind === "webhook") {
+    if (!draft.transport.url.trim()) errors.push("Webhook-URL fehlt.");
+  } else if (draft.transport.kind === "mqtt") {
     // The generator checks the address itself and says what is wrong with it.
     if (!draft.transport.url.trim()) errors.push("Die Broker-Adresse fehlt.");
     if (!draft.transport.topic.trim()) errors.push("Das Topic fehlt.");
@@ -156,6 +156,7 @@ export function SimulationEditor({
   initialMode = "fields",
   fromDataStructure,
   defaultBrokerUrl = "",
+  webhooks = [],
 }: {
   id?: string;
   initial?: SimulationDraft;
@@ -163,6 +164,7 @@ export function SimulationEditor({
   /** Portal data structure the fields came from, if any. */
   fromDataStructure?: string;
   defaultBrokerUrl?: string;
+  webhooks?: { id: string; name: string }[];
 }) {
   const router = useRouter();
   const isEdit = Boolean(id);
@@ -261,6 +263,12 @@ export function SimulationEditor({
     setDraft((d) => {
       if (kind === d.transport.kind) return d;
 
+      if (kind === "webhook")
+        return {
+          ...d,
+          transport: initial?.transport.kind === "webhook" ? initial.transport : { kind, url: "", auth: "bearer" },
+          scenario: { ...d.scenario, primaryKey: undefined, cadence: undefined, writeMode: undefined },
+        };
       if (kind === "mqtt") {
         const fields = sameFields(d.scenario.fields, SQL_FIELDS) ? MQTT_FIELDS : d.scenario.fields;
         // A saved simulation gets its own address back, not a new one.
@@ -285,7 +293,12 @@ export function SimulationEditor({
         : fields.find((f) => f.spec.kind === "sequence")?.name;
       return {
         ...d,
-        transport: kind === "rest" ? { kind: "rest" } : (lastSql.current ?? { kind: "sql", table: "" }),
+        transport:
+          kind === "rest"
+            ? initial?.transport.kind === "rest"
+              ? initial.transport
+              : { kind: "rest" }
+            : (lastSql.current ?? { kind: "sql", table: "" }),
         scenario: {
           ...d.scenario,
           fields,
@@ -359,7 +372,9 @@ export function SimulationEditor({
                 </Button>
               }
             />
-            {jsonError ? <div className="border-b border-error/40 bg-error/10 px-4 py-2 text-sm">{jsonError}</div> : null}
+            {jsonError ? (
+              <div className="border-b border-error/40 bg-error/10 px-4 py-2 text-sm">{jsonError}</div>
+            ) : null}
             <textarea
               value={jsonText}
               onChange={(e) => {
@@ -403,21 +418,47 @@ export function SimulationEditor({
             <Card>
               <CardHeader title="Ziel" description="Wohin die Daten gehen." />
               <div className="grid gap-4 px-5 py-4">
-                <div className="flex gap-1 rounded-md bg-muted p-1 text-sm sm:w-fit">
-                  {(["mqtt", "sql", "rest"] as const).map((kind) => (
+                <div className="flex flex-wrap gap-1 rounded-md bg-muted p-1 text-sm sm:w-fit">
+                  {(["mqtt", "sql", "rest", "webhook"] as const).map((kind) => (
                     <button
                       key={kind}
                       type="button"
                       onClick={() => switchTransport(kind)}
                       className={`rounded px-4 py-1.5 font-medium transition-colors ${
-                        draft.transport.kind === kind ? "bg-background shadow-xs" : "text-muted-foreground hover:text-foreground"
+                        draft.transport.kind === kind
+                          ? "bg-background shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
                       }`}
                     >
                       {TRANSPORT_LABEL[kind]}
                     </button>
                   ))}
                 </div>
-                {draft.transport.kind === "mqtt" ? (
+                {draft.transport.kind === "webhook" && webhooks.length > 0 && (
+                  <Field
+                    label="Webhook aus CIVITAS/CORE"
+                    hint="Öffnet einen neuen Entwurf mit der Datenstruktur der Quelle. Token separat eintragen."
+                  >
+                    <Select
+                      value={draft.origin?.dataSource?.id ?? ""}
+                      onChange={(e) => {
+                        if (e.target.value && confirm("Aktuellen Entwurf durch die Portal-Datenquelle ersetzen?"))
+                          router.push("/simulations/new?source=" + encodeURIComponent(e.target.value));
+                      }}
+                    >
+                      <option value="">Manuell konfigurieren</option>
+                      {webhooks.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                )}
+                {(draft.transport.kind === "rest" || draft.transport.kind === "webhook") && (
+                  <HttpFields value={draft.transport} change={(transport) => setDraft({ ...draft, transport })} />
+                )}
+                {draft.transport.kind === "webhook" ? null : draft.transport.kind === "mqtt" ? (
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Broker" hint="So, wie der Generator den Broker erreicht – nicht Ihr Browser.">
                       <Input
@@ -492,10 +533,7 @@ export function SimulationEditor({
                       </>
                     ) : (
                       <p className="text-sm text-muted-foreground sm:col-span-2">
-                        Die Plattform holt die Liste beim Generator ab:{" "}
-                        <span className="font-mono text-foreground">GET /data/{id ?? "<ID>"}</span>
-                        {id ? "" : " (die ID steht nach dem Speichern auf der Detailseite)"}. Ohne Login und ohne
-                        Seiten - jeder Abruf liefert die ganze Liste als JSON.
+                        Abruf beim Generator · {draft.transport.method ?? "GET"} /data/{id ?? "〈ID〉"}
                       </p>
                     )}
                     {!fill && !replace && (
@@ -590,8 +628,8 @@ export function SimulationEditor({
                 )}
                 {fill ? (
                   <p className="text-xs text-muted-foreground">
-                    Beim Start wird die {unit} bis zur Obergrenze befüllt, danach kommen keine Zeilen dazu. Ein
-                    Neustart ergänzt nur, was fehlt. Richtig für Stammdaten wie ein Baumkataster.
+                    Beim Start wird die {unit} bis zur Obergrenze befüllt, danach kommen keine Zeilen dazu. Ein Neustart
+                    ergänzt nur, was fehlt. Richtig für Stammdaten wie ein Baumkataster.
                   </p>
                 ) : (
                   <>
@@ -605,7 +643,7 @@ export function SimulationEditor({
                       <div className="grid gap-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-xs text-muted-foreground">Bei jedem Takt:</span>
-                          <div className="flex gap-1 rounded-md bg-muted p-1 text-xs">
+                          <div className="flex flex-wrap gap-1 rounded-md bg-muted p-1 text-xs">
                             {WRITE_MODES.map(({ mode, label }) => (
                               <button
                                 key={mode}
@@ -718,7 +756,7 @@ export function SimulationEditor({
         )}
 
         <Card className="flex min-h-[28rem] flex-col overflow-hidden xl:sticky xl:top-0 xl:max-h-[calc(100svh-6rem)]">
-          <SamplePreview scenario={toScenario(draft)} />
+          <SamplePreview transport={draft.transport} scenario={toScenario(draft)} />
         </Card>
       </div>
 

@@ -33,9 +33,7 @@ export function toInput(draft: SimulationDraft): SimulationInput {
         ? {
             table: {
               primaryKey: draft.scenario.primaryKey,
-              columns: Object.fromEntries(
-                draft.scenario.fields.map((f) => [f.name, columnTypeFor(f.spec)] as const),
-              ),
+              columns: Object.fromEntries(draft.scenario.fields.map((f) => [f.name, columnTypeFor(f.spec)] as const)),
             },
           }
         : {}),
@@ -146,15 +144,16 @@ export function fromJson(text: string): SimulationDraft {
   if (transport.kind === "sql") {
     if (typeof transport.table !== "string") throw new Error("SQL: „transport.table“ fehlt.");
     parsedTransport = { kind: "sql", table: transport.table };
-  } else if (transport.kind === "rest") {
-    parsedTransport = { kind: "rest" };
+  } else if (transport.kind === "rest" || transport.kind === "webhook") {
+    if (transport.kind === "webhook" && typeof transport.url !== "string") throw new Error("Webhook-URL fehlt.");
+    parsedTransport = transport as Transport;
   } else if (transport.kind === "mqtt" || transport.kind === undefined) {
     if (typeof transport.url !== "string" || typeof transport.topic !== "string") {
       throw new Error("MQTT: „transport.url“ und „transport.topic“ werden gebraucht.");
     }
     parsedTransport = { kind: "mqtt", url: transport.url, topic: transport.topic };
   } else {
-    throw new Error(`Unbekannter Transport „${String(transport.kind)}“ (mqtt, sql oder rest).`);
+    throw new Error(`Unbekannter Transport „${String(transport.kind)}“ (mqtt, sql, rest oder webhook).`);
   }
 
   const table = isObject(scenario.table) ? scenario.table : undefined;

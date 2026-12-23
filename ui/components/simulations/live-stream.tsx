@@ -38,11 +38,19 @@ export function LiveStream({
             {live && !paused ? (
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-75" />
             ) : null}
-            <span className={`relative inline-flex size-2.5 rounded-full ${live ? "bg-success" : "bg-muted-foreground"}`} />
+            <span
+              className={`relative inline-flex size-2.5 rounded-full ${live ? "bg-success" : "bg-muted-foreground"}`}
+            />
           </span>
           <Radio className="size-4 shrink-0 text-muted-foreground" />
           <span className="truncate font-mono text-xs text-muted-foreground">
-            {sim.transport === "mqtt" ? `topic ${sim.topic}` : sim.transport === "rest" ? `GET ${sim.target}` : `table ${sim.target}`}
+            {sim.transport === "mqtt"
+              ? `topic ${sim.topic}`
+              : sim.transport === "webhook"
+                ? `POST ${sim.target}`
+                : sim.transport === "rest"
+                  ? `REST ${sim.target}`
+                  : `table ${sim.target}`}
           </span>
         </div>
         <div className="flex items-center gap-1">
@@ -102,7 +110,13 @@ export function LiveStream({
               <span>#{event.seq}</span>
               <span>{formatTime(event.at)}</span>
               <span className="ml-auto">
-                {sim.transport === "mqtt" ? "publish" : sim.writeMode === "replace" ? "ersetzt" : "neue Zeile"}
+                {sim.transport === "mqtt"
+                  ? "publish"
+                  : sim.transport === "webhook"
+                    ? "POST"
+                    : sim.writeMode === "replace"
+                      ? "ersetzt"
+                      : "neue Zeile"}
               </span>
             </div>
             <pre className="whitespace-pre-wrap break-all">{JSON.stringify(event.payload, null, 2)}</pre>

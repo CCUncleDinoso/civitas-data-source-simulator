@@ -19,7 +19,7 @@ export default async function DocsPage() {
             </p>
           </div>
           <div>
-            <h2 className="mb-2 text-base">Drei Wege in die Plattform</h2>
+            <h2 className="mb-2 text-base">Vier Wege in die Plattform</h2>
             <ul className="list-disc space-y-1 pl-5">
               <li>
                 <strong>MQTT-Nachrichten</strong> an einen Broker. Eine Pipeline mit MQTT-Quelle liest sie ab.
@@ -30,8 +30,10 @@ export default async function DocsPage() {
               </li>
               <li>
                 <strong>Eine REST-Schnittstelle</strong>, wie sie ein Fachverfahren anbietet. Die HTTP-Quelle der Pipeline ruft
-                im Takt <span className="font-mono">GET /data/&lt;ID&gt;</span> beim Generator ab und bekommt jedes Mal die ganze
-                Liste als JSON.
+                im Takt <span className="font-mono">GET /data/&lt;ID&gt;</span> beim Generator ab. Optional sind Authentifizierung und Pagination möglich.
+              </li>
+              <li>
+                <strong>Webhook</strong> sendet JSON per POST an die freigegebene URL einer Webhook-Datenquelle. Auch bei pausierter Simulation kann eine Testnachricht gesendet werden.
               </li>
             </ul>
             <p className="mt-2 text-muted-foreground">

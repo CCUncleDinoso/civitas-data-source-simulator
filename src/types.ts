@@ -1,3 +1,5 @@
+import { restTransportSchema, webhookTransportSchema } from "./http-config.js";
+export { restTransportSchema, webhookTransportSchema };
 import { z } from "zod";
 
 import { resolveTable } from "./row-schema.js";
@@ -170,11 +172,6 @@ export const sqlTransportSchema = z.object({
   readDsn: z.string().optional().transform(withoutCredentials),
 });
 
-/** Rows kept in memory, served at `GET /data/{id}` for the platform's HTTP source. */
-export const restTransportSchema = z.object({
-  kind: z.literal("rest"),
-});
-
 /** The path the platform fetches a REST simulation's rows from. */
 export function dataPathFor(id: string): string {
   return `/data/${encodeURIComponent(id)}`;
@@ -200,7 +197,11 @@ export type ArtifactRef = z.infer<typeof artifactRefSchema>;
 export const originSchema = z.object({
   installationId: z.string().min(1).max(100).optional(),
   useCase: z
-    .object({ id: z.string().min(1).max(200), name: z.string().min(1).max(200), version: z.string().max(50).optional() })
+    .object({
+      id: z.string().min(1).max(200),
+      name: z.string().min(1).max(200),
+      version: z.string().max(50).optional(),
+    })
     .optional(),
   dataSet: artifactRefSchema.optional(),
   dataSource: artifactRefSchema.optional(),
@@ -217,26 +218,26 @@ export const simulationInputSchema = z
     name: z.string().max(200).optional(),
     description: z.string().max(2000).optional(),
     origin: originSchema.optional(),
-    transport: z.union([mqttTransportSchema, sqlTransportSchema, restTransportSchema]),
+    transport: z.union([mqttTransportSchema, sqlTransportSchema, restTransportSchema, webhookTransportSchema]),
     scenario: scenarioSchema,
     /** Registered but paused. */
     enabled: z.boolean().default(true),
   })
   .superRefine((input, ctx) => {
     const { transport, scenario } = input;
-    if (transport.kind === "mqtt") {
+    if (transport.kind === "mqtt" || transport.kind === "webhook") {
       if (scenario.cadence === "fillToLimit") {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["scenario", "cadence"],
-          message: "fillToLimit is SQL and REST only: a broker keeps no rows to fill up to a limit.",
+          message: "fillToLimit is SQL and REST only: this transport keeps no rows to fill up to a limit.",
         });
       }
       if (scenario.writeMode === "replace") {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["scenario", "writeMode"],
-          message: "Ersetzen gibt es nur für SQL und REST: ein Broker hält keine Zeilen, die ersetzt werden könnten.",
+          message: "Ersetzen gibt es nur für SQL und REST.",
         });
       }
       return;

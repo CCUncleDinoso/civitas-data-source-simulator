@@ -4,7 +4,7 @@ import { AppHeader } from "@/components/layout/app-header";
 import { SimulationEditor } from "@/components/simulations/simulation-editor";
 import { findDataStructure } from "@/lib/server/datastructures";
 import { getDefaultBrokerUrl } from "@/lib/server/generator";
-import { fetchPortalDataSource } from "@/lib/server/portal";
+import { listWebhooks, fetchPortalDataSource } from "@/lib/server/portal";
 import { bindToDataSource, draftFromDataStructure } from "@/lib/suggest";
 import { requireSession } from "@/lib/server/session";
 
@@ -25,11 +25,13 @@ export default async function NewSimulationPage({
     Object.entries({ from, mode, source }).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
   );
   await requireSession(`/simulations/new${query.size ? `?${query}` : ""}`);
-  const [ds, brokerUrl, dataSource] = await Promise.all([
+  const [selected, brokerUrl, dataSource, webhooks] = await Promise.all([
     findDataStructure(from),
     getDefaultBrokerUrl(),
     source ? fetchPortalDataSource(source) : Promise.resolve(undefined),
+    listWebhooks(),
   ]);
+  const ds = selected ?? (await findDataStructure(dataSource?.webhook ? dataSource.modelUrn : undefined));
   const draft = ds ? draftFromDataStructure(ds, brokerUrl) : undefined;
 
   return (
@@ -47,7 +49,23 @@ export default async function NewSimulationPage({
       />
       <SimulationEditor
         key={`${ds?.urn ?? "blank"}:${dataSource?.id ?? ""}`}
-        initial={draft && dataSource ? bindToDataSource(draft, dataSource) : draft}
+        webhooks={webhooks}
+        initial={
+          draft && dataSource
+            ? bindToDataSource(draft, dataSource)
+            : dataSource?.webhook
+              ? bindToDataSource(
+                  {
+                    name: "",
+                    description: "",
+                    enabled: false,
+                    transport: dataSource.webhook,
+                    scenario: { intervalSeconds: 10, fields: [] },
+                  },
+                  dataSource,
+                )
+              : draft
+        }
         defaultBrokerUrl={brokerUrl}
         fromDataStructure={ds?.name}
         initialMode={mode === "json" ? "json" : "fields"}

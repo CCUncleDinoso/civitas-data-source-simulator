@@ -7,7 +7,8 @@ const MUSTERHAUSEN = { lat: 49.7913, lon: 9.9534 };
 
 function suggestSpec(p: DataStructureProperty): GeneratorSpec {
   const lower = p.name.toLowerCase();
-  if (p.primaryKey) return { kind: "sequence", prefix: `${p.name.replace(/_?id$/i, "") || "row"}-`, start: 1, padTo: 4 };
+  if (p.primaryKey)
+    return { kind: "sequence", prefix: `${p.name.replace(/_?id$/i, "") || "row"}-`, start: 1, padTo: 4 };
   if (p.format === "date-time") return { kind: "now" };
   if (p.enum && p.enum.length > 0) return { kind: "enum", values: p.enum };
   if (p.type === "boolean") return { kind: "enum", values: [true, false] };
@@ -57,7 +58,8 @@ export interface BindableSource {
   id: string;
   name: string;
   urn?: string;
-  kind: "mqtt" | "sql" | "other";
+  kind: "mqtt" | "sql" | "webhook" | "other";
+  webhook?: import("./types").WebhookTransport;
   topics: string[];
   table?: string;
 }
@@ -71,14 +73,31 @@ export interface BindableSource {
  */
 export function bindToDataSource(draft: SimulationDraft, source: BindableSource): SimulationDraft {
   const name = `${source.name} (Simulation)`;
-  const origin = { ...draft.origin, dataSource: { name: source.name, id: source.id, ...(source.urn ? { urn: source.urn } : {}) } };
+  const origin = {
+    ...draft.origin,
+    dataSource: { name: source.name, id: source.id, ...(source.urn ? { urn: source.urn } : {}) },
+  };
+  if (source.webhook)
+    return {
+      ...draft,
+      name,
+      origin,
+      transport: source.webhook,
+      scenario: { fields: draft.scenario.fields, intervalSeconds: draft.scenario.intervalSeconds },
+    };
   if (source.kind === "sql" && source.table) {
     return {
       ...draft,
       name,
       origin,
       transport: { kind: "sql", table: source.table },
-      scenario: { seedRows: 100, insertsPerTick: 1, maxRows: 5000, ...draft.scenario, intervalSeconds: draft.scenario.intervalSeconds || 60 },
+      scenario: {
+        seedRows: 100,
+        insertsPerTick: 1,
+        maxRows: 5000,
+        ...draft.scenario,
+        intervalSeconds: draft.scenario.intervalSeconds || 60,
+      },
     };
   }
   const subscription = source.topics[0];

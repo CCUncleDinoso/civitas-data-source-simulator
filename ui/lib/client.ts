@@ -21,9 +21,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     }
   }
   if (!response.ok) {
-    throw new Error(
-      typeof body?.error === "string" ? body.error : `Der Generator antwortete mit ${response.status}.`,
-    );
+    throw new Error(typeof body?.error === "string" ? body.error : `Der Generator antwortete mit ${response.status}.`);
   }
   if (body === null) throw new Error("Keine verwertbare Antwort erhalten.");
   return body as T;
@@ -60,10 +58,18 @@ export function switchSimulation(id: string, enabled: boolean): Promise<Simulati
   });
 }
 
-export async function sampleScenario(scenario: WireScenario, count = 3): Promise<Record<string, unknown>[]> {
+export async function sampleScenario(
+  scenario: WireScenario,
+  count = 3,
+  shape?: unknown,
+): Promise<Record<string, unknown>[]> {
   const body = await call<{ records: Record<string, unknown>[] }>("/api/sample", {
     method: "POST",
-    body: JSON.stringify({ scenario, count }),
+    body: JSON.stringify({ scenario, count, shape }),
   });
   return body.records;
+}
+
+export function testWebhook(id: string) {
+  return call<SimulationStatus>(`/api/simulations/${encodeURIComponent(id)}/test`, { method: "POST" });
 }

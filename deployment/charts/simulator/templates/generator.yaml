@@ -26,6 +26,12 @@ spec:
         runAsUser: 1000
         runAsGroup: 1000
         fsGroup: 1000
+      {{- with .Values.generator.restTlsSecret }}
+      volumes:
+        - name: rest-tls
+          secret:
+            secretName: {{ . | quote }}
+      {{- end }}
       containers:
         - name: generator
           image: "{{ .Values.generator.image.repository }}:{{ .Values.generator.image.tag }}"
@@ -33,7 +39,25 @@ spec:
           ports:
             - name: http
               containerPort: {{ .Values.generator.service.port }}
+            {{- if .Values.generator.restTlsSecret }}
+            - name: mtls
+              containerPort: 4443
+          volumeMounts:
+            - name: rest-tls
+              readOnly: true
+              mountPath: /etc/rest-tls
+            {{- end }}
           env:
+            - name: WEBHOOK_ALLOWED_ORIGINS
+              value: {{ join "," .Values.generator.webhookAllowedOrigins | quote }}
+            {{- if .Values.generator.restTlsSecret }}
+            - name: REST_TLS_CERT
+              value: /etc/rest-tls/tls.crt
+            - name: REST_TLS_KEY
+              value: /etc/rest-tls/tls.key
+            - name: REST_TLS_CA
+              value: /etc/rest-tls/ca.crt
+            {{- end }}
             - name: PORT
               value: {{ .Values.generator.service.port | quote }}
             - name: TZ
@@ -103,3 +127,9 @@ spec:
     - name: http
       port: {{ .Values.generator.service.port }}
       targetPort: http
+
+    {{- if .Values.generator.restTlsSecret }}
+    - name: mtls
+      port: 4443
+      targetPort: mtls
+    {{- end }}

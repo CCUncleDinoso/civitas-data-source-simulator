@@ -1,12 +1,7 @@
 import "server-only";
 
 import { getAccessToken } from "@/lib/server/session";
-import type {
-  SimulationDetail,
-  SimulationInput,
-  SimulationStatus,
-  WireScenario,
-} from "@/lib/types";
+import type { SimulationDetail, SimulationInput, SimulationStatus, WireScenario } from "@/lib/types";
 
 const BASE_URL = (process.env.GENERATOR_BASE_URL ?? "http://localhost:4300").replace(/\/$/, "");
 /** The simulator is in the same cluster; a slow reply means it is in trouble. */
@@ -40,7 +35,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
         ...(init?.headers ?? {}),
       },
       cache: "no-store",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: init?.signal ?? AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (error) {
     // A refused connection is the normal case; do not leak a fetch stack trace.
@@ -122,20 +117,20 @@ export async function deleteSimulation(id: string): Promise<void> {
 }
 
 export async function setEnabled(id: string, enabled: boolean): Promise<SimulationStatus> {
-  return call<SimulationStatus>(
-    `/simulations/${encodeURIComponent(id)}/${enabled ? "switch_on" : "switch_off"}`,
-    { method: "POST" },
-  );
+  return call<SimulationStatus>(`/simulations/${encodeURIComponent(id)}/${enabled ? "switch_on" : "switch_off"}`, {
+    method: "POST",
+  });
 }
 
 /** Render a scenario without registering it. */
 export async function sampleScenario(
   scenario: WireScenario,
   count = 3,
+  shape?: unknown,
 ): Promise<Record<string, unknown>[]> {
   const body = await call<{ records: Record<string, unknown>[] }>("/sample", {
     method: "POST",
-    body: JSON.stringify({ scenario, count }),
+    body: JSON.stringify({ scenario, count, shape }),
   });
   return body.records;
 }
@@ -146,4 +141,11 @@ export async function generatorHealth(): Promise<{ status: string; simulations: 
   } catch {
     return null;
   }
+}
+
+export function testWebhook(id: string) {
+  return call<SimulationStatus>(`/simulations/${encodeURIComponent(id)}/test`, {
+    method: "POST",
+    signal: AbortSignal.timeout(65000),
+  });
 }

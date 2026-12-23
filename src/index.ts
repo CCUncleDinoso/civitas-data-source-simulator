@@ -1,14 +1,17 @@
+import { createServer } from "node:https";
+import { readFileSync } from "node:fs";
+import { HttpConfigError, envelope, restTransportSchema, webhookTransportSchema } from "./http-config.js";
+import { restPayload, restRouter } from "./rest.js";
 import express from "express";
 import { z } from "zod";
 
 import { createAuthMiddleware, readAuthConfig } from "./auth.js";
 import { defaultBrokerUrl, readStateConfig } from "./config.js";
 import { errorText } from "./connect-error.js";
-import { compileScenario } from "./generators.js";
+import { compileScenario, renderBatch } from "./generators.js";
 import { Registry, SimulationLimitError, renderSample, retryDelayMs } from "./registry.js";
 import { MemoryStore, PostgresStore } from "./store.js";
 import { scenarioSchema, simulationInputSchema } from "./types.js";
-
 
 // Refuses to start without a storage setting, like the issuer check below.
 const stateConfig = readStateConfig();
@@ -18,6 +21,10 @@ const registry = new Registry({ store: postgres ?? new MemoryStore() });
 let ready = false;
 
 const app = express();
+// The simulated API authenticates independently of the control API.
+const data = restRouter(registry);
+app.use("/data", (_req, res, next) => (ready ? next() : res.sendStatus(503)));
+app.use(data);
 app.use(express.json({ limit: "1mb" }));
 // Refuses to start when no issuer is configured, so a deployment that forgets
 // it fails loudly instead of quietly accepting everyone.
@@ -64,7 +71,10 @@ app.get("/simulations/:id", (req, res) => {
     res.status(404).json({ error: "No such simulation." });
     return;
   }
-  res.json({ ...simulation, input: registry.getInput(req.params.id) });
+  const input = structuredClone(registry.getInput(req.params.id));
+  const t = input?.transport;
+  if ((t?.kind === "rest" || t?.kind === "webhook") && t.secret) t.secret = "********";
+  res.json({ ...simulation, input });
 });
 
 // PUT, not POST: the caller owns the id, so a retry converges and uninstall
@@ -74,12 +84,25 @@ app.put("/simulations/:id", async (req, res) => {
   if (!parsed.success) {
     // A refinement's message is written for people; zod's own messages are not.
     const custom = parsed.error.issues.find((issue) => issue.code === z.ZodIssueCode.custom);
-    res.status(422).json({ error: custom?.message ?? "Invalid simulation.", details: parsed.error.flatten() });
+    const t = req.body?.transport;
+    const http = t?.kind === "rest" ? restTransportSchema : t?.kind === "webhook" ? webhookTransportSchema : null;
+    const result = http?.safeParse(t);
+    const issue = result?.success === false ? result.error.issues[0] : undefined;
+    const message =
+      issue?.code === "custom"
+        ? issue.message
+        : issue
+          ? "Ungültige HTTP-Einstellung: " + issue.path.join(".")
+          : undefined;
+    res
+      .status(422)
+      .json({ error: message ?? custom?.message ?? "Invalid simulation.", details: parsed.error.flatten() });
     return;
   }
   try {
     res.status(200).json(await registry.put(req.params.id, parsed.data));
   } catch (error) {
+    if (error instanceof HttpConfigError) return res.status(422).json({ error: error.message });
     if (error instanceof SimulationLimitError) {
       res.status(error.status).json({ error: error.message });
       return;
@@ -136,13 +159,14 @@ app.get("/simulations/:id/sample", (req, res) => {
   res.json({ records });
 });
 
-app.get("/data/:id", (req, res) => {
-  const records = registry.records(req.params.id);
-  if (!records) {
-    res.status(404).json({ error: "Keine REST-Simulation mit dieser ID." });
-    return;
+app.post("/simulations/:id/test", async (req, res) => {
+  try {
+    const status = await registry.testWebhook(req.params.id);
+    if (!status) return res.sendStatus(404);
+    res.json(status);
+  } catch (error) {
+    res.status(409).json({ error: errorText(error) });
   }
-  res.set({ "Cache-Control": "no-store", "X-Simuliert": "true" }).json(records);
 });
 
 /** Render an unregistered scenario, for a preview before anything is installed. */
@@ -153,9 +177,25 @@ app.post("/sample", (req, res) => {
     return;
   }
   const count = Math.min(Number(req.body?.count ?? 5) || 5, 50);
-  res.json({
-    records: renderSample(compileScenario(parsed.data), count, parsed.data.intervalSeconds, new Date()),
-  });
+  const render = compileScenario(parsed.data);
+  const now = new Date();
+  const shape = req.body.shape;
+  if (shape?.kind === "rest" || shape?.kind === "webhook") {
+    const rows = renderBatch(render, null, count, now);
+    if (shape.kind === "rest") {
+      const result = restTransportSchema.safeParse({ ...shape, auth: "none" });
+      if (!result.success) return res.status(422).json({ error: "REST-Parameter und JSON-Pfade prüfen." });
+      return res.json({
+        records: [restPayload(result.data, rows, 0, result.data.pageSize ?? 100, parsed.data.maxRows ?? count)],
+      });
+    }
+    const result = webhookTransportSchema.safeParse({ ...shape, auth: "none", url: "https://preview.invalid" });
+    if (!result.success) return res.status(422).json({ error: "Batchgröße und JSON-Pfad prüfen." });
+    return res.json({
+      records: [envelope(result.data.array || rows.length > 1 ? rows : rows[0], result.data.recordsPath)],
+    });
+  }
+  res.json({ records: renderSample(render, count, parsed.data.intervalSeconds, now) });
 });
 
 /** Retries: on a fresh install the database starts alongside this service. */
@@ -168,11 +208,28 @@ async function loadStoredSimulations(): Promise<void> {
       return;
     } catch (error) {
       const delay = retryDelayMs(attempt);
-      console.error(`[demo-generator] stored simulations not loaded, next try in ${delay / 1000} s: ${errorText(error)}`);
+      console.error(
+        `[demo-generator] stored simulations not loaded, next try in ${delay / 1000} s: ${errorText(error)}`,
+      );
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
 }
+
+const tls = process.env.REST_TLS_CERT
+  ? createServer(
+      {
+        cert: readFileSync(process.env.REST_TLS_CERT),
+        key: readFileSync(process.env.REST_TLS_KEY!),
+        ca: readFileSync(process.env.REST_TLS_CA!),
+        requestCert: true,
+        rejectUnauthorized: true,
+      },
+      express()
+        .use((_req, res, next) => (ready ? next() : res.sendStatus(503)))
+        .use(data),
+    ).listen(Number(process.env.REST_TLS_PORT ?? 4443))
+  : null;
 
 const server = app.listen(PORT, () => {
   console.log(`[demo-generator] listening on :${PORT}`);
@@ -192,6 +249,7 @@ void loadStoredSimulations();
 // Clean disconnects rather than keepalive timeouts.
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
+    tls?.close();
     void registry
       .shutdown()
       .then(() => postgres?.close())

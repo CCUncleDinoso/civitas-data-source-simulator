@@ -11,8 +11,8 @@ export async function POST(request: Request) {
   const denied = await requireSession();
   if (denied) return denied;
   try {
-    const body = (await request.json()) as { scenario: WireScenario; count?: number };
-    return NextResponse.json({ records: await sampleScenario(body.scenario, body.count ?? 3) });
+    const body = (await request.json()) as { scenario: WireScenario; count?: number; shape?: unknown };
+    return NextResponse.json({ records: await sampleScenario(body.scenario, body.count ?? 3, body.shape) });
   } catch (error) {
     return toErrorResponse(error);
   }

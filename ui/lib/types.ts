@@ -14,10 +14,22 @@ export const GENERATOR_KINDS: { kind: GeneratorKind; label: string; hint: string
   { kind: "constant", label: "Fester Wert", hint: "Immer derselbe Wert, z. B. eine Sensor-ID." },
   { kind: "now", label: "Aktuelle Zeit", hint: "Zeitstempel des Sendezeitpunkts (ISO-8601)." },
   { kind: "enum", label: "Auswahl aus Liste", hint: "Zufällig einer der angegebenen Werte." },
-  { kind: "randomWalk", label: "Zufallsdrift", hint: "Bewegt sich pro Tick höchstens um „Schritt“ – Messwerte wirken zusammenhängend." },
+  {
+    kind: "randomWalk",
+    label: "Zufallsdrift",
+    hint: "Bewegt sich pro Tick höchstens um „Schritt“ – Messwerte wirken zusammenhängend.",
+  },
   { kind: "dailyProfile", label: "Tagesprofil", hint: "Folgt der Uhrzeit: nachts niedrig, Spitze zu den Stoßzeiten." },
-  { kind: "sequence", label: "Laufende Nummer", hint: "Präfix + Zähler – der einzige Generator, der eindeutige Schlüssel liefert." },
-  { kind: "jitter", label: "Streuung um Punkt", hint: "Streut um einen Mittelpunkt, ohne zu wandern – richtig für Koordinaten." },
+  {
+    kind: "sequence",
+    label: "Laufende Nummer",
+    hint: "Präfix + Zähler – der einzige Generator, der eindeutige Schlüssel liefert.",
+  },
+  {
+    kind: "jitter",
+    label: "Streuung um Punkt",
+    hint: "Streut um einen Mittelpunkt, ohne zu wandern – richtig für Koordinaten.",
+  },
 ];
 
 export type ColumnType = "text" | "integer" | "double" | "boolean" | "timestamptz";
@@ -25,11 +37,45 @@ export type ColumnType = "text" | "integer" | "double" | "boolean" | "timestampt
 export type MqttTransport = { kind: "mqtt"; url: string; topic: string };
 export type SqlTransport = { kind: "sql"; table: string; dsn?: string; readDsn?: string };
 /** Rows the generator serves at `GET /data/{id}`. */
-export type RestTransport = { kind: "rest" };
-export type Transport = MqttTransport | SqlTransport | RestTransport;
+type HttpOptions = {
+  secret?: string;
+  header?: string;
+  recordsPath?: string;
+  headers?: Record<string, string>;
+};
+export type RestTransport = HttpOptions & {
+  kind: "rest";
+  auth?: "none" | "basic" | "bearer" | "header" | "query" | "oauth2" | "mtls";
+  username?: string;
+  scope?: string;
+  fingerprint?: string;
+  method?: string;
+  pagination?: "none" | "page" | "offset" | "cursor" | "link";
+  pageSize?: number;
+  startPage?: number;
+  parameter?: string;
+  sizeParameter?: string;
+  cursorHeader?: boolean;
+  nextPath?: string;
+  countPath?: string;
+  totalPath?: string;
+  query?: Record<string, string>;
+  body?: string;
+};
+export type WebhookTransport = HttpOptions & {
+  kind: "webhook";
+  url: string;
+  auth?: "none" | "header" | "bearer";
+  batchSize?: number;
+  array?: boolean;
+  timeoutMs?: number;
+  retries?: number;
+  retryDelayMs?: number;
+};
+export type Transport = MqttTransport | SqlTransport | RestTransport | WebhookTransport;
 
 /** SQL and REST keep rows; a broker does not. */
-export const hasRows = (transport: Transport): boolean => transport.kind !== "mqtt";
+export const hasRows = (transport: Transport): boolean => transport.kind === "sql" || transport.kind === "rest";
 
 /** `fillToLimit`: SQL and REST. The rows are filled to `maxRows` at start, nothing follows. */
 export type Cadence = "interval" | "fillToLimit";
@@ -96,7 +142,18 @@ export interface SimulationStatus {
   /** Absent from services older than the origin; null for a simulation made by hand. */
   origin?: Origin | null;
   enabled: boolean;
-  transport: "mqtt" | "sql" | "rest";
+  transport: Transport["kind"];
+  delivery?: {
+    requests: number;
+    accepted: number;
+    rejected: number;
+    failed: number;
+    sentRecords: number;
+    status: number | null;
+    durationMs: number;
+    requestId: string | null;
+    payload: unknown;
+  };
   topic: string | null;
   /** Broker URL, the table for SQL, the data path for REST. */
   target: string;

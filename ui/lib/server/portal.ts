@@ -70,10 +70,7 @@ function rowClassOf(model: Record<string, unknown>): Record<string, unknown> | u
 }
 
 /** Nested objects become dotted names, which is how the simulator names fields. */
-function readProperties(
-  cls: Record<string, unknown>,
-  prefix = "",
-): DataStructureProperty[] {
+function readProperties(cls: Record<string, unknown>, prefix = ""): DataStructureProperty[] {
   const properties = isRecord(cls.properties) ? cls.properties : {};
   const required = Array.isArray(cls.required) ? cls.required.filter((r) => typeof r === "string") : [];
   const out: DataStructureProperty[] = [];
@@ -123,12 +120,8 @@ function readProperties(
   return out;
 }
 
-function currentVersionOf(
-  structure: Record<string, unknown>,
-): { id: string; version: string } | undefined {
-  const versions = Array.isArray(structure.dataStructureVersions)
-    ? structure.dataStructureVersions
-    : [];
+function currentVersionOf(structure: Record<string, unknown>): { id: string; version: string } | undefined {
+  const versions = Array.isArray(structure.dataStructureVersions) ? structure.dataStructureVersions : [];
   let current: { id: string; version: string } | undefined;
   for (const candidate of versions) {
     if (!isRecord(candidate)) continue;
@@ -156,10 +149,7 @@ export async function fetchPortalDataStructures(): Promise<PortalDataStructure[]
   const token = await getAccessToken();
   if (!token) throw new PortalError("Kein Token: ohne Anmeldung liest das Portal nichts aus.", 401);
 
-  const page = await getJson<Page<Record<string, unknown>>>(
-    `/datastructures?size=${MAX_STRUCTURES}`,
-    token,
-  );
+  const page = await getJson<Page<Record<string, unknown>>>(`/datastructures?size=${MAX_STRUCTURES}`, token);
   const out: PortalDataStructure[] = [];
 
   for (const structure of page?.content ?? []) {
@@ -168,10 +158,7 @@ export async function fetchPortalDataStructures(): Promise<PortalDataStructure[]
     const latest = currentVersionOf(structure);
     if (!latest) continue;
 
-    const detail = await getJson<Record<string, unknown>>(
-      `/datastructures/${id}/versions/${latest.id}`,
-      token,
-    );
+    const detail = await getJson<Record<string, unknown>>(`/datastructures/${id}/versions/${latest.id}`, token);
     if (!detail || !isRecord(detail.model)) continue;
 
     const cls = rowClassOf(detail.model);
@@ -205,7 +192,9 @@ export interface PortalDataSource {
   name: string;
   /** Logical or versioned CORE URN of the source, when the portal names one. */
   urn?: string;
-  kind: "mqtt" | "sql" | "other";
+  kind: "mqtt" | "sql" | "webhook" | "other";
+  webhook?: import("@/lib/types").WebhookTransport;
+  modelUrn?: string;
   /** MQTT subscriptions; the first decides where a stream publishes. */
   topics: string[];
   /** The table a SQL source reads. */
@@ -225,16 +214,50 @@ export async function fetchPortalDataSource(id: string): Promise<PortalDataSourc
   if (!token) return undefined;
   const dto = await getJson<Record<string, unknown>>(`/datasources/${id}`, token).catch(() => undefined);
   if (!dto) return undefined;
-  const configuration = isRecord(dto.configuration) ? dto.configuration : {};
-  const kind = String(dto.connectorType ?? "").toLowerCase();
+  const configuration = isRecord(dto.connector) ? dto.connector : isRecord(dto.configuration) ? dto.configuration : {};
+  const kind = String(configuration.connectorType ?? dto.connectorType ?? "").toLowerCase();
+  const header = typeof configuration.headerName === "string" ? configuration.headerName : "Authorization";
   return {
+    modelUrn:
+      isRecord(dto.dataStructureVersion) && typeof dto.dataStructureVersion.modelUrn === "string"
+        ? dto.dataStructureVersion.modelUrn
+        : undefined,
+    webhook:
+      kind === "webhook" && isRecord(dto.webhook) && typeof dto.webhook.url === "string"
+        ? {
+            kind: "webhook",
+            url: dto.webhook.url,
+            auth:
+              configuration.authentication === "NONE"
+                ? "none"
+                : header.toLowerCase() === "authorization"
+                  ? "bearer"
+                  : "header",
+            header,
+            recordsPath: typeof configuration.recordsPath === "string" ? configuration.recordsPath : undefined,
+          }
+        : undefined,
     id: String(dto.id ?? id),
     name: typeof dto.name === "string" && dto.name ? dto.name : id,
     ...(typeof dto.configurationUrn === "string" ? { urn: dto.configurationUrn } : {}),
-    kind: kind === "mqtt" || kind === "sql" ? kind : "other",
+    kind: kind === "mqtt" || kind === "sql" || kind === "webhook" ? kind : "other",
     topics: Array.isArray(configuration.topics)
       ? configuration.topics.filter((topic): topic is string => typeof topic === "string")
       : [],
     ...(typeof configuration.table === "string" && configuration.table ? { table: configuration.table } : {}),
   };
+}
+
+export async function listWebhooks() {
+  if (!BASE_URL) return [];
+  const token = await getAccessToken();
+  if (!token) return [];
+  const page = await getJson<Page<Record<string, unknown>>>("/datasources?connectorType=WEBHOOK&size=100", token).catch(
+    () => undefined,
+  );
+  return (page?.content ?? []).flatMap((dto) =>
+    typeof dto.id === "string" && typeof dto.name === "string" && isRecord(dto.webhook)
+      ? [{ id: dto.id, name: dto.name }]
+      : [],
+  );
 }

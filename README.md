@@ -149,7 +149,9 @@ scenario field by field. It talks to the API below and to nothing else. See
 | `DELETE` | `/simulations/{id}` | Stop and forget |
 | `POST` | `/simulations/{id}/switch_on` · `/switch_off` | Pause and resume without losing the scenario |
 | `GET` | `/simulations/{id}/sample?count=5` | Render without publishing |
-| `GET` | `/data/{id}` | A REST simulation's rows as a plain JSON array, the whole list on every call. **Open**, like the probes: the platform's HTTP source fetches without a login |
+| Configured method | `/data/{id}` | REST data. Defaults to an open GET returning the complete array |
+| `POST` | `/data/{id}/token` | Client credentials grant for OAuth2 REST simulations |
+| `POST` | `/simulations/{id}/test` | Send a single real webhook batch even while paused. Returns the simulation status with the delivery result |
 | `POST` | `/sample` | Render an unregistered scenario — powers a catalogue preview |
 | `GET` | `/healthz` | Liveness: the process runs. Says whether it is ready and where settings are kept |
 | `GET` | `/readyz` | Readiness: 200 once the stored simulations are loaded, 503 until then |
@@ -281,16 +283,104 @@ but no growing list: the rows live in memory, so after a restart its running
 numbers would begin again and overwrite rows the platform already holds. A
 growing history belongs to SQL or MQTT. There is no table description; field
 keys may be dotted paths, as for MQTT. `maxRows` is required and at most
-10,000, because no paging is offered yet. The response carries
+10,000 even when pagination is enabled. The response carries
 `X-Simuliert: true` instead of a marker in the rows.
 
-On the platform, point an HTTP data source at the generator: `baseUrl` is the
+With the defaults, point an HTTP data source at the generator: `baseUrl` is the
 generator's address as NiFi reaches it plus `/data`, the API call's `path` is
 `/{id}`, no authentication, no `entriesPath`, no pagination, and the pipeline's
 cron sets how often it fetches. `GET` and `HEAD` need no token.
 
 The rows survive a pause and an edit. A restart of the service writes the list
 again with the same keys, which the platform simply overwrites.
+
+#### Simulating a platform HTTP connector
+
+In the editor, select REST and choose the request method, authentication
+and pagination. The detail page provides a copyable HTTP connector template.
+Replace the example host with the generator address reachable from NiFi
+and supply the credentials. Use HTTPS for authenticated sources. Terminate
+TLS at the ingress for normal requests and forward only the data routes.
+
+An example transport for a paged endpoint is
+
+```json
+{
+  "kind": "rest", "auth": "bearer", "secret": "demo-only",
+  "pagination": "cursor", "pageSize": 25, "parameter": "after",
+  "recordsPath": "$.items", "nextPath": "$.meta.next", "totalPath": "$.meta.total"
+}
+```
+
+- `method` defaults to GET. POST, PUT, PATCH and DELETE also read simulated
+  data. Optional `headers` and `query` maps require exact matches. POST, PUT
+  and PATCH may require an exact UTF-8 `body`.
+- `auth` defaults to `none`. Use `basic` with `username` and `secret`, or
+  `bearer`, `header` or `query` with `secret`. The latter two use `header`
+  for the parameter name (defaults `X-Api-Key` and `api_key`). Query values
+  can appear in access logs.
+- For `oauth2`, use `username` as client ID and `secret` as client secret.
+  Request `grant_type=client_credentials` as form data with HTTP Basic
+  authentication and the configured `scope`, if any. Access tokens expire
+  after one hour or when the simulation is replaced or the service restarts.
+- For `mtls`, set `fingerprint` to the client certificate SHA-256 digest
+  (64 hex digits). Set `REST_TLS_CERT`, `REST_TLS_KEY` and `REST_TLS_CA`
+  to the server certificate, private key and trusted client CA PEM files.
+  The dedicated listener requires a trusted certificate on `REST_TLS_PORT`
+  (4443). Use TLS passthrough. In Helm, `generator.restTlsSecret` names a
+  Secret with keys `tls.crt`, `tls.key` and `ca.crt`.
+- `pagination` defaults to `none`. The default page size is 100. Override it
+  with `pageSize` or the request size parameter (1–10,000). `parameter` and
+  `sizeParameter` rename the position and size parameters.
+
+| Mode | Defaults | How to continue |
+| --- | --- | --- |
+| `page` | `page=0&size=100` | Increment page, starting at `startPage` |
+| `offset` | `offset=0&limit=100` | Advance by the returned count |
+| `cursor` | `limit=100` | Send `$.next_cursor` as `cursor` in the query or a header with `cursorHeader: true` |
+| `link` | `offset=0&limit=100` | Resolve `$.links.next` relative to the request URL |
+
+Cursor and link return null at the end. `nextPath` changes the continuation
+path. `countPath` and `totalPath` add the page count and total respectively.
+With metadata, `recordsPath` defaults to `$.data`. Paths use dotted members
+and optional array indexes, for example `$.groups[0].items`. Each request
+reads the current list. Use `fillToLimit` for a stable multi-page fixture.
+
+### Webhook
+
+Allow the exact target origin in `WEBHOOK_ALLOWED_ORIGINS` (comma-separated)
+or the Helm list `generator.webhookAllowedOrigins`. The default list is
+empty. HTTPS is required except for loopback development. Redirects are
+never followed. Choose a Webhook source from the connected portal or enter
+its URL manually. The portal token must be entered separately.
+
+```json
+{
+  "transport": {
+    "kind": "webhook", "url": "https://api.example.org/v1/webhooks/example",
+    "auth": "bearer", "secret": "demo-only", "batchSize": 5,
+    "recordsPath": "$.items", "timeoutMs": 10000, "retries": 0
+  },
+  "scenario": { "intervalSeconds": 10, "fields": { "id": { "kind": "sequence" } } },
+  "enabled": false
+}
+```
+
+Each interval sends one JSON POST. A single record is an object unless
+`array: true`. A batch of 2–1,000 records is an array. Set `recordsPath`
+to wrap either shape. Authentication defaults to `bearer`. Use `header`
+with a custom header name or `none` for an open receiver. Additional
+`headers` are plain text. A 2xx response counts as accepted. A 202 does
+not confirm downstream processing. The detail page shows request counts,
+latency, request ID, error details and the last batch. Scheduled sends skip
+overlapping ticks. Up to five retries can resend the same body after
+`retryDelayMs` (default 1,000 ms) on network failures, 408, 429 or 5xx.
+Retries can create duplicates. The test button sends once without retries.
+
+Use dedicated test credentials. REST and webhook `secret` values are stored
+with the simulation in the configured state store. Reads return `********`.
+An edit can keep that placeholder for an unchanged destination and auth
+configuration. Never put secrets into ordinary headers, query maps or bodies.
 
 ## Design decisions
 

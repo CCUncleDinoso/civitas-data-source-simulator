@@ -17,7 +17,7 @@ import { usePoll } from "@/lib/use-poll";
 const POLL_MS = 2000;
 const MAX_SIMULATIONS = 50;
 
-type Filter = "all" | "enabled" | "disabled" | "mqtt" | "sql" | "rest";
+type Filter = "all" | "enabled" | "disabled" | "mqtt" | "sql" | "rest" | "webhook";
 
 const FILTERS: { value: Filter; label: string }[] = [
   { value: "all", label: "Alle" },
@@ -25,6 +25,7 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: "disabled", label: "Pausiert" },
   { value: "mqtt", label: "MQTT" },
   { value: "sql", label: "SQL" },
+  { value: "webhook", label: "Webhook" },
   { value: "rest", label: "REST" },
 ];
 
@@ -57,12 +58,11 @@ export function SimulationList({ initial }: { initial: SimulationStatus[] }) {
     if (filter === "disabled" && s.enabled) return false;
     if (filter === "mqtt" && s.transport !== "mqtt") return false;
     if (filter === "sql" && s.transport !== "sql") return false;
+    if (filter === "webhook" && s.transport !== "webhook") return false;
     if (filter === "rest" && s.transport !== "rest") return false;
     const q = query.trim().toLowerCase();
     if (!q) return true;
-    return `${s.name ?? ""} ${s.description ?? ""} ${s.topic ?? ""} ${s.target} ${s.id}`
-      .toLowerCase()
-      .includes(q);
+    return `${s.name ?? ""} ${s.description ?? ""} ${s.topic ?? ""} ${s.target} ${s.id}`.toLowerCase().includes(q);
   });
 
   return (
@@ -157,9 +157,7 @@ export function SimulationList({ initial }: { initial: SimulationStatus[] }) {
                   >
                     {sim.name ?? sim.id}
                   </Link>
-                  <div className="max-w-xs truncate text-xs text-muted-foreground">
-                    {sim.description ?? sim.id}
-                  </div>
+                  <div className="max-w-xs truncate text-xs text-muted-foreground">{sim.description ?? sim.id}</div>
                 </td>
                 <td className="px-4 py-3">
                   <TransportBadge sim={sim} />
@@ -170,9 +168,7 @@ export function SimulationList({ initial }: { initial: SimulationStatus[] }) {
                 >
                   {sim.topic ?? sim.target}
                 </td>
-                <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
-                  {formatCadence(sim)}
-                </td>
+                <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{formatCadence(sim)}</td>
                 <td className="px-4 py-3">
                   <StatusBadge sim={sim} />
                 </td>
