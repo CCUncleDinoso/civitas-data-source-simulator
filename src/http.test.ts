@@ -198,3 +198,23 @@ it("sends on schedule, keeps the token across edits and stops when paused", asyn
     vi.useRealTimers();
   }
 });
+
+it("follows a cursor in a query parameter", async () => {
+  await registry.put("test", rest({ pagination: "cursor", pageSize: 2, parameter: "after" }));
+  const first = await (await fetch(url)).json();
+  const last = await (await fetch(url + "?after=" + first.next_cursor)).json();
+  expect(last.data).toHaveLength(1);
+  expect(last.next_cursor).toBeNull();
+});
+it("reports an actual request timeout", async () => {
+  vi.stubEnv("WEBHOOK_ALLOWED_ORIGINS", new URL(url).origin);
+  const stats = new Delivery();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      (_url, { signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+    ),
+  );
+  await deliver({ kind: "webhook", url, auth: "none", timeoutMs: 100 }, [{}], stats, new AbortController().signal);
+  expect(stats).toMatchObject({ failed: 1, error: "Zeitüberschreitung" });
+});

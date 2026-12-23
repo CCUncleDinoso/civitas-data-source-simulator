@@ -1,10 +1,20 @@
+import { useState } from "react";
+import { pairMap, type Pair } from "@/lib/http";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import type { RestTransport, WebhookTransport } from "@/lib/types";
 
 type Http = RestTransport | WebhookTransport;
 
-export function HttpFields({ value: t, change }: { value: Http; change: (t: Http) => void }) {
+export function HttpFields({
+  value: t,
+  change,
+  onInvalid,
+}: {
+  onInvalid: (invalid: boolean) => void;
+  value: Http;
+  change: (t: Http) => void;
+}) {
   const rest = t.kind === "rest";
   const auth = t.auth ?? (rest ? "none" : "bearer");
   const patch = (values: Record<string, unknown>) => change({ ...t, ...values });
@@ -25,10 +35,27 @@ export function HttpFields({ value: t, change }: { value: Http; change: (t: Http
       </Field>
     );
   }
+  const [rows, setRows] = useState(() => ({
+    headers: Object.entries(t.headers ?? {}),
+    query: Object.entries(rest ? (t.query ?? {}) : {}),
+  }));
   function pairs(key: "headers" | "query", label: string) {
-    const values = Object.entries(key === "headers" ? (t.headers ?? {}) : rest ? (t.query ?? {}) : {});
+    const values = rows[key];
+    function update(entries: Pair[]) {
+      const next = { ...rows, [key]: entries };
+      setRows(next);
+      const headers = pairMap(next.headers, true),
+        query = pairMap(next.query, false);
+      onInvalid(!headers || !query);
+      if (headers && query) patch(rest ? { headers, query } : { headers });
+    }
     return (
       <div className="grid gap-2 sm:col-span-2">
+        {!pairMap(values, key === "headers") && (
+          <p role="alert">
+            Namen müssen ausgefüllt und eindeutig sein. Bitte vor dem Speichern oder Wechsel zu JSON korrigieren.
+          </p>
+        )}
         {values.map(([k, v], i) => (
           <div className="flex gap-2" key={i}>
             <Input
@@ -36,7 +63,7 @@ export function HttpFields({ value: t, change }: { value: Http; change: (t: Http
               placeholder="Name"
               value={k}
               onChange={(e) => {
-                patch({ [key]: Object.fromEntries(values.map((pair, j) => (j === i ? [e.target.value, v] : pair))) });
+                update(values.map((pair, j) => (i === j ? [e.target.value, v] : pair)));
               }}
             />
             <Input
@@ -44,14 +71,10 @@ export function HttpFields({ value: t, change }: { value: Http; change: (t: Http
               placeholder="Wert (öffentlich)"
               value={v}
               onChange={(e) => {
-                patch({ [key]: Object.fromEntries(values.map((pair, j) => (j === i ? [k, e.target.value] : pair))) });
+                update(values.map((pair, j) => (i === j ? [k, e.target.value] : pair)));
               }}
             />
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => patch({ [key]: Object.fromEntries(values.filter((_, j) => i !== j)) })}
-            >
+            <Button type="button" variant="outline" onClick={() => update(values.filter((_, j) => i !== j))}>
               Entfernen
             </Button>
           </div>
@@ -61,7 +84,7 @@ export function HttpFields({ value: t, change }: { value: Http; change: (t: Http
           type="button"
           variant="outline"
           disabled={values.some(([k]) => !k)}
-          onClick={() => patch({ [key]: Object.fromEntries([...values, ["", ""]]) })}
+          onClick={() => update([...values, ["", ""]])}
         >
           + {label}
         </Button>

@@ -32,7 +32,7 @@ export function connector(t: RestTransport, path: string, name: string) {
           : t.pagination === "link"
             ? { type: "NEXT_LINK", nextLinkPath: t.nextPath ?? "$.links.next" }
             : undefined;
-  const baseUrl = "https://generator.example.org";
+  const baseUrl = t.auth && t.auth !== "none" ? "https://generator.example.org:4443" : "https://generator.example.org";
   const auth =
     t.auth === "basic"
       ? { type: "BASIC", username: t.username, password: "<Passwort>" }
@@ -74,4 +74,20 @@ export function connector(t: RestTransport, path: string, name: string) {
       },
     ],
   };
+}
+
+export type WebhookChoice = { id: string; name: string; available: boolean };
+export function webhookChoices(sources: Record<string, unknown>[]): WebhookChoice[] {
+  return sources.flatMap((dto) =>
+    typeof dto.id === "string" && typeof dto.name === "string" && dto.webhook
+      ? [{ id: dto.id, name: dto.name, available: dto.dataSourceStatus === "AVAILABLE" }]
+      : [],
+  );
+}
+
+export type Pair = [string, string];
+export function pairMap(rows: Pair[], headers: boolean) {
+  const keys = rows.map(([key]) => (headers ? key.toLowerCase() : key));
+  if (keys.some((key) => !key.trim()) || new Set(keys).size !== keys.length) return null;
+  return Object.fromEntries(rows);
 }

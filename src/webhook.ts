@@ -43,6 +43,29 @@ async function problem(response: Response) {
   }
 }
 
+function connectionError(error: unknown): string {
+  if (!(error instanceof Error)) return "Verbindung fehlgeschlagen";
+  if (error.name === "TimeoutError") return "Zeitüberschreitung";
+  const cause = error.cause ?? error;
+  const code = typeof cause === "object" && cause && "code" in cause ? String(cause.code) : "";
+  switch (code) {
+    case "ENOTFOUND":
+    case "EAI_AGAIN":
+      return "DNS-Auflösung fehlgeschlagen";
+    case "ECONNREFUSED":
+      return "Verbindung abgelehnt. Zielport prüfen.";
+    case "ETIMEDOUT":
+    case "UND_ERR_CONNECT_TIMEOUT":
+      return "Zeitüberschreitung beim Verbindungsaufbau";
+    case "ECONNRESET":
+      return "Verbindung vom Ziel zurückgesetzt";
+    default:
+      if (/CERT|TLS|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER/.test(code))
+        return "TLS-Zertifikat nicht akzeptiert. Hostname und vertrauenswürdige CA prüfen.";
+      return "Verbindung fehlgeschlagen";
+  }
+}
+
 export async function deliver(t: Webhook, rows: Record<string, unknown>[], stats: Delivery, signal: AbortSignal) {
   checkDestination(t);
   const headers = new Headers(t.headers);
@@ -78,12 +101,9 @@ export async function deliver(t: Webhook, rows: Record<string, unknown>[], stats
       stats.error = redact(("HTTP " + response.status + " " + (await problem(response))).trim());
       if (response.status < 500 && response.status !== 429 && response.status !== 408) return false;
     } catch (error) {
+      if (signal.aborted) return false;
       stats.failed++;
-      stats.error = signal.aborted
-        ? "Versand abgebrochen"
-        : error instanceof Error && error.name === "TimeoutError"
-          ? "Zeitüberschreitung"
-          : "Verbindung fehlgeschlagen";
+      stats.error = connectionError(error);
     } finally {
       stats.durationMs = Date.now() - start;
     }

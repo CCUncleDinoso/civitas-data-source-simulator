@@ -7,6 +7,7 @@ import { AlertTriangle, ArrowLeft, Check, Database, Plus, Save } from "lucide-re
 
 import { PageBody } from "@/components/layout/page-body";
 import { FieldEditor } from "@/components/simulations/field-editor";
+import { WebhookPicker } from "./webhook-picker";
 import { HttpFields } from "./http-fields";
 import { SamplePreview } from "@/components/simulations/sample-preview";
 import { ViewToggle } from "@/components/simulations/simulation-detail";
@@ -156,7 +157,7 @@ export function SimulationEditor({
   initialMode = "fields",
   fromDataStructure,
   defaultBrokerUrl = "",
-  webhooks = [],
+  showWebhooks = false,
 }: {
   id?: string;
   initial?: SimulationDraft;
@@ -164,7 +165,7 @@ export function SimulationEditor({
   /** Portal data structure the fields came from, if any. */
   fromDataStructure?: string;
   defaultBrokerUrl?: string;
-  webhooks?: { id: string; name: string }[];
+  showWebhooks?: boolean;
 }) {
   const router = useRouter();
   const isEdit = Boolean(id);
@@ -179,6 +180,7 @@ export function SimulationEditor({
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [jsonApplied, setJsonApplied] = useState(false);
   const lastSql = useRef<SqlTransport | null>(initial?.transport.kind === "sql" ? initial.transport : null);
+  const [invalidPairs, setInvalidPairs] = useState(false);
   const errors = validate(draft);
   const rows = hasRows(draft.transport);
   const fill = rows && draft.scenario.cadence === "fillToLimit";
@@ -202,6 +204,7 @@ export function SimulationEditor({
 
   const switchMode = (next: "fields" | "json") => {
     if (next === "json") {
+      if (invalidPairs) return;
       setJsonText(toJson(draft));
       setJsonError(null);
       setJsonApplied(false);
@@ -258,6 +261,8 @@ export function SimulationEditor({
    * edited are kept; a table then only gains the key it cannot do without.
    */
   const switchTransport = (kind: Transport["kind"]) => {
+    if (kind === draft.transport.kind) return;
+    setInvalidPairs(false);
     // The table typed before comes back with the switch.
     if (draft.transport.kind === "sql") lastSql.current = draft.transport;
     setDraft((d) => {
@@ -434,29 +439,16 @@ export function SimulationEditor({
                     </button>
                   ))}
                 </div>
-                {draft.transport.kind === "webhook" && webhooks.length > 0 && (
-                  <Field
-                    label="Webhook aus CIVITAS/CORE"
-                    hint="Öffnet einen neuen Entwurf mit der Datenstruktur der Quelle. Token separat eintragen."
-                  >
-                    <Select
-                      value={draft.origin?.dataSource?.id ?? ""}
-                      onChange={(e) => {
-                        if (e.target.value && confirm("Aktuellen Entwurf durch die Portal-Datenquelle ersetzen?"))
-                          router.push("/simulations/new?source=" + encodeURIComponent(e.target.value));
-                      }}
-                    >
-                      <option value="">Manuell konfigurieren</option>
-                      {webhooks.map((w) => (
-                        <option key={w.id} value={w.id}>
-                          {w.name}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
+                {draft.transport.kind === "webhook" && showWebhooks && (
+                  <WebhookPicker source={draft.origin?.dataSource?.id} />
                 )}
                 {(draft.transport.kind === "rest" || draft.transport.kind === "webhook") && (
-                  <HttpFields value={draft.transport} change={(transport) => setDraft({ ...draft, transport })} />
+                  <HttpFields
+                    key={draft.transport.kind}
+                    onInvalid={setInvalidPairs}
+                    value={draft.transport}
+                    change={(transport) => setDraft({ ...draft, transport })}
+                  />
                 )}
                 {draft.transport.kind === "webhook" ? null : draft.transport.kind === "mqtt" ? (
                   <div className="grid gap-4 sm:grid-cols-2">
@@ -764,7 +756,7 @@ export function SimulationEditor({
         <Button variant="outline" asChild>
           <Link href={id ? `/simulations/${id}` : "/simulations"}>Abbrechen</Link>
         </Button>
-        <Button onClick={() => void save()} disabled={saving}>
+        <Button onClick={() => void save()} disabled={saving || invalidPairs}>
           <Save /> {saving ? "Speichern…" : isEdit ? "Speichern" : "Anlegen"}
         </Button>
       </div>

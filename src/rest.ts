@@ -107,13 +107,20 @@ export function restRouter(registry: Registry) {
   return router;
 }
 
-export function restPayload(t: Rest, result: readonly unknown[], offset: number, size: number, total: number) {
+export function restPayload(
+  t: Rest,
+  result: readonly unknown[],
+  offset: number,
+  size: number,
+  total: number,
+  pageCount = result.length,
+) {
   const p = paging(t);
   const meta: [string, unknown][] = [];
   if (t.totalPath) meta.push([t.totalPath, total]);
-  if (t.countPath) meta.push([t.countPath, result.length]);
+  if (t.countPath) meta.push([t.countPath, pageCount]);
   if (p.nextPath) {
-    const next = offset + result.length;
+    const next = offset + pageCount;
     const params = new URLSearchParams({ ...t.query, [p.key]: String(next), [p.size]: String(size) });
     meta.push([p.nextPath, next >= total ? null : t.pagination === "cursor" ? String(next) : "?" + params]);
   }

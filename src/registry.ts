@@ -156,7 +156,7 @@ export class Registry {
       if (!existing) this.simulations.set(id, simulation);
 
       try {
-        if (input.enabled) await this.start(simulation);
+        if (input.enabled && t.kind !== "webhook") await this.start(simulation);
         // Stored once it runs, so a version that cannot start is never kept.
         await this.store.save({ id, input, createdAt: simulation.createdAt });
       } catch (error) {
@@ -168,6 +168,8 @@ export class Registry {
 
       this.simulations.set(id, simulation);
       if (existing) await this.teardown(existing);
+      // Sending cannot be rolled back. Arm the timer only after persistence.
+      if (input.enabled && t.kind === "webhook") await this.start(simulation);
       return toStatus(simulation);
     });
   }
@@ -231,8 +233,9 @@ export class Registry {
       }
 
       try {
-        await this.start(simulation);
+        if (input.transport.kind !== "webhook") await this.start(simulation);
         await this.store.save({ id, input, createdAt: simulation.createdAt });
+        if (input.transport.kind === "webhook") await this.start(simulation);
       } catch (error) {
         await this.teardown(simulation);
         simulation.lastError = errorText(error);
@@ -322,6 +325,7 @@ export class Registry {
   }
 
   async testWebhook(id: string) {
+    while (this.pending.has(id)) await this.pending.get(id);
     const simulation = this.simulations.get(id);
     if (simulation?.input.transport.kind !== "webhook") return null;
     if (simulation.sending) throw new Error("Versand läuft bereits.");
@@ -338,6 +342,7 @@ export class Registry {
       const now = this.now();
       const rows = renderBatch(simulation.render, null, t.batchSize ?? 1, now);
       const ok = await deliver(test ? { ...t, retries: 0 } : t, rows, stats, controller.signal);
+      if (controller.signal.aborted) return;
       if (ok) this.recordSuccess(simulation, rows.length, rows.at(-1)!);
       else simulation.lastError = stats.error;
     } catch (error) {

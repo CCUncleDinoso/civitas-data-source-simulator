@@ -13,7 +13,9 @@ global:
 generator:
   # Exact target origins, e.g. ["https://api.example.org"]. Empty disables sending.
   webhookAllowedOrigins: []
-  # Optional Secret with tls.crt, tls.key and ca.crt for the mTLS listener on 4443.
+  # Optional Secret with ca.crt to trust an additional CA for outgoing Node requests.
+  webhookCaSecret: ""
+  # Server tls.crt, tls.key and client ca.crt for REST HTTPS and mTLS on 4443.
   restTlsSecret: ""
   replicaCount: 1
   image:

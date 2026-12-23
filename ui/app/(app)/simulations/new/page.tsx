@@ -4,7 +4,7 @@ import { AppHeader } from "@/components/layout/app-header";
 import { SimulationEditor } from "@/components/simulations/simulation-editor";
 import { findDataStructure } from "@/lib/server/datastructures";
 import { getDefaultBrokerUrl } from "@/lib/server/generator";
-import { listWebhooks, fetchPortalDataSource } from "@/lib/server/portal";
+import { portalConfigured, fetchPortalDataSource } from "@/lib/server/portal";
 import { bindToDataSource, draftFromDataStructure } from "@/lib/suggest";
 import { requireSession } from "@/lib/server/session";
 
@@ -25,11 +25,10 @@ export default async function NewSimulationPage({
     Object.entries({ from, mode, source }).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
   );
   await requireSession(`/simulations/new${query.size ? `?${query}` : ""}`);
-  const [selected, brokerUrl, dataSource, webhooks] = await Promise.all([
+  const [selected, brokerUrl, dataSource] = await Promise.all([
     findDataStructure(from),
     getDefaultBrokerUrl(),
     source ? fetchPortalDataSource(source) : Promise.resolve(undefined),
-    listWebhooks(),
   ]);
   const ds = selected ?? (await findDataStructure(dataSource?.webhook ? dataSource.modelUrn : undefined));
   const draft = ds ? draftFromDataStructure(ds, brokerUrl) : undefined;
@@ -47,9 +46,12 @@ export default async function NewSimulationPage({
           </span>
         }
       />
+      {source && !dataSource && (
+        <p role="alert">Die Datenquelle konnte nicht geladen werden. Bitte Portalzugriff prüfen.</p>
+      )}
       <SimulationEditor
         key={`${ds?.urn ?? "blank"}:${dataSource?.id ?? ""}`}
-        webhooks={webhooks}
+        showWebhooks={portalConfigured()}
         initial={
           draft && dataSource
             ? bindToDataSource(draft, dataSource)

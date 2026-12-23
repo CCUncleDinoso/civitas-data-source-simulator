@@ -1,11 +1,26 @@
 import { z } from "zod";
 
 const name = z.string().regex(/^[A-Za-z_][A-Za-z0-9_-]{0,62}$/);
+// Canonical segments keep quoted keys distinct from array indexes.
+function segments(path: string): (string | number)[] {
+  return Array.from(
+    path.matchAll(/\.([A-Za-z_][\w-]*)|\['([^'\\]+)'\]|\[(\d+)\]/g),
+    (m) => m[1] ?? m[2] ?? Number(m[3]),
+  );
+}
 const path = z
   .string()
   .max(255)
-  .regex(/^\$\.[A-Za-z_][\w-]*(\.[A-Za-z_][\w-]*|\[(?:0|[1-9]\d{0,2})\])*$/);
-const header = name.refine(
+  .regex(/^\$(?:\.[A-Za-z_][\w-]*|\['[^'\\]+'\]|\[\d+\])+$/)
+  .refine(
+    (value) => segments(value).every((segment) => typeof segment === "string" || segment < 10000),
+    "Array-Index maximal 9999.",
+  );
+const headerName = z
+  .string()
+  .max(256)
+  .regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/);
+const header = headerName.refine(
   (n) =>
     !/^(host|connection|content-length|content-type|transfer-encoding|upgrade|expect|cookie|proxy-.*|te|trailer|keep-alive)$/i.test(
       n,
@@ -39,7 +54,7 @@ export const restTransportSchema = z
     pagination: z.enum(["none", "page", "offset", "cursor", "link"]).optional(),
     pageSize: pageSize.optional(),
     startPage: z.int().min(0).optional(),
-    parameter: name.optional(),
+    parameter: headerName.optional(),
     sizeParameter: name.optional(),
     cursorHeader: z.boolean().optional(),
     nextPath: path.optional(),
@@ -63,19 +78,13 @@ export const restTransportSchema = z
       error("Request-Body nur für POST, PUT und PATCH.");
     const p = paging(t);
     const paths = [p.recordsPath, p.nextPath, t.countPath, t.totalPath].filter((v): v is string => !!v);
-    if (
-      paths.some((a, i) => paths.some((b, j) => i !== j && (b === a || b.startsWith(a + ".") || b.startsWith(a + "["))))
-    )
-      error("JSON-Pfade überschneiden sich.");
-    const containers = new Map<string, string>();
-    for (const key of paths) {
-      const parts = key.match(/\.[\w-]+|\[\d+\]/g) ?? [];
-      let prefix = "";
-      for (const part of parts) {
-        if (containers.has(prefix) && containers.get(prefix) !== part[0])
-          error("JSON-Pfade benötigen unterschiedliche Container.");
-        containers.set(prefix, part[0]!);
-        prefix += part;
+    const parsed = paths.map(segments);
+    for (const [i, left] of parsed.entries()) {
+      for (const right of parsed.slice(i + 1)) {
+        let depth = 0;
+        while (depth < left.length && left[depth] === right[depth]) depth++;
+        if (depth === left.length || depth === right.length) error("JSON-Pfade überschneiden sich.");
+        else if (typeof left[depth] !== typeof right[depth]) error("JSON-Pfade benötigen unterschiedliche Container.");
       }
     }
     const query = Object.keys(t.query ?? {});
@@ -150,16 +159,17 @@ export type Webhook = z.infer<typeof webhookTransportSchema>;
 export function envelope(records: unknown, recordsPath?: string, metadata: [string, unknown][] = []): unknown {
   if (!recordsPath) return records;
   // Build fresh containers only, never follow inherited properties.
-  const root: Record<string, unknown> = Object.create(null);
+  const container = (key: string | number): Record<string, unknown> =>
+    typeof key === "number" ? ([] as unknown as Record<string, unknown>) : Object.create(null);
+  const root = container(segments(recordsPath)[0]!);
   for (const [key, value] of [[recordsPath, records] as const, ...metadata]) {
-    const parts = key.slice(1).match(/\.[\w-]+|\[\d+\]/g)!;
+    const parts = segments(key);
     let node = root;
-    parts.forEach((part, i) => {
-      const field = part.startsWith(".") ? part.slice(1) : part.slice(1, -1);
+    parts.forEach((field, i) => {
       const next = parts[i + 1];
-      if (!next) node[field] = value;
+      if (next === undefined) node[field] = value;
       else {
-        if (!Object.hasOwn(node, field)) node[field] = next.startsWith("[") ? [] : Object.create(null);
+        if (!Object.hasOwn(node, field)) node[field] = container(next);
         node = node[field] as Record<string, unknown>;
       }
     });

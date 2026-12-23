@@ -32,6 +32,7 @@ const authConfig = readAuthConfig();
 app.use(createAuthMiddleware(authConfig));
 
 const PORT = Number(process.env.PORT ?? 4300);
+const host = process.env.SIMULATOR_LISTEN_HOST;
 
 app.get("/healthz", (_req, res) => {
   res.json({
@@ -185,8 +186,11 @@ app.post("/sample", (req, res) => {
     if (shape.kind === "rest") {
       const result = restTransportSchema.safeParse({ ...shape, auth: "none" });
       if (!result.success) return res.status(422).json({ error: "REST-Parameter und JSON-Pfade prüfen." });
+      const t = result.data;
+      const total = parsed.data.maxRows ?? count;
+      const size = t.pagination && t.pagination !== "none" ? (t.pageSize ?? 100) : total;
       return res.json({
-        records: [restPayload(result.data, rows, 0, result.data.pageSize ?? 100, parsed.data.maxRows ?? count)],
+        records: [restPayload(t, rows.slice(0, Math.min(size, total)), 0, size, total, Math.min(size, total))],
       });
     }
     const result = webhookTransportSchema.safeParse({ ...shape, auth: "none", url: "https://preview.invalid" });
@@ -216,22 +220,24 @@ async function loadStoredSimulations(): Promise<void> {
   }
 }
 
-const tls = process.env.REST_TLS_CERT
+export const tls = process.env.REST_TLS_CERT
   ? createServer(
       {
         cert: readFileSync(process.env.REST_TLS_CERT),
         key: readFileSync(process.env.REST_TLS_KEY!),
-        ca: readFileSync(process.env.REST_TLS_CA!),
-        requestCert: true,
-        rejectUnauthorized: true,
+        ca: process.env.REST_TLS_CA ? readFileSync(process.env.REST_TLS_CA) : undefined,
+        requestCert: Boolean(process.env.REST_TLS_CA),
+        // The data route checks authorization AND fingerprint for mTLS.
+        // Basic, Bearer and OAuth clients do not present certificates.
+        rejectUnauthorized: false,
       },
       express()
         .use((_req, res, next) => (ready ? next() : res.sendStatus(503)))
         .use(data),
-    ).listen(Number(process.env.REST_TLS_PORT ?? 4443))
+    ).listen({ port: Number(process.env.REST_TLS_PORT ?? 4443), host })
   : null;
 
-const server = app.listen(PORT, () => {
+export const server = app.listen({ port: PORT, host }, () => {
   console.log(`[demo-generator] listening on :${PORT}`);
   console.log(
     authConfig

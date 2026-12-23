@@ -299,8 +299,10 @@ again with the same keys, which the platform simply overwrites.
 In the editor, select REST and choose the request method, authentication
 and pagination. The detail page provides a copyable HTTP connector template.
 Replace the example host with the generator address reachable from NiFi
-and supply the credentials. Use HTTPS for authenticated sources. Terminate
-TLS at the ingress for normal requests and forward only the data routes.
+and supply the credentials. Use HTTPS for authenticated sources. The optional HTTPS listener serves only data routes on port 4443 and
+supports all authentication modes. Set REST_TLS_CERT and REST_TLS_KEY to
+the server certificate and key in PEM format. An external ingress can
+also terminate TLS for sources without client certificates.
 
 An example transport for a paged endpoint is
 
@@ -326,8 +328,8 @@ An example transport for a paged endpoint is
 - For `mtls`, set `fingerprint` to the client certificate SHA-256 digest
   (64 hex digits). Set `REST_TLS_CERT`, `REST_TLS_KEY` and `REST_TLS_CA`
   to the server certificate, private key and trusted client CA PEM files.
-  The dedicated listener requires a trusted certificate on `REST_TLS_PORT`
-  (4443). Use TLS passthrough. In Helm, `generator.restTlsSecret` names a
+  Only mTLS sources require a trusted client certificate and matching
+  fingerprint on `REST_TLS_PORT` (4443). Use TLS passthrough for mTLS. In Helm, `generator.restTlsSecret` names a
   Secret with keys `tls.crt`, `tls.key` and `ca.crt`.
 - `pagination` defaults to `none`. The default page size is 100. Override it
   with `pageSize` or the request size parameter (1–10,000). `parameter` and
@@ -342,8 +344,9 @@ An example transport for a paged endpoint is
 
 Cursor and link return null at the end. `nextPath` changes the continuation
 path. `countPath` and `totalPath` add the page count and total respectively.
-With metadata, `recordsPath` defaults to `$.data`. Paths use dotted members
-and optional array indexes, for example `$.groups[0].items`. Each request
+With metadata, `recordsPath` defaults to `$.data`. Paths accept dotted and quoted members
+and array indexes up to 9999, e.g. `$[0]['sensor data'].items`. Preview
+shows at most 50 records with metadata for the full page. Each request
 reads the current list. Use `fillToLimit` for a stable multi-page fixture.
 
 ### Webhook
@@ -351,7 +354,9 @@ reads the current list. Use `fillToLimit` for a stable multi-page fixture.
 Allow the exact target origin in `WEBHOOK_ALLOWED_ORIGINS` (comma-separated)
 or the Helm list `generator.webhookAllowedOrigins`. The default list is
 empty. HTTPS is required except for loopback development. Redirects are
-never followed. Choose a Webhook source from the connected portal or enter
+never followed. For a private CA, set `NODE_EXTRA_CA_CERTS` to its PEM file
+before starting Node or set `generator.webhookCaSecret` to a Secret with
+`ca.crt`. This extends trust for all outgoing Node connections. Choose a Webhook source from the connected portal or enter
 its URL manually. The portal token must be entered separately.
 
 ```json

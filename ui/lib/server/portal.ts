@@ -1,4 +1,5 @@
 import "server-only";
+import { webhookChoices } from "../http";
 
 import { getAccessToken } from "@/lib/server/session";
 import type { DataStructureProperty, PortalDataStructure } from "@/lib/types";
@@ -251,13 +252,8 @@ export async function fetchPortalDataSource(id: string): Promise<PortalDataSourc
 export async function listWebhooks() {
   if (!BASE_URL) return [];
   const token = await getAccessToken();
-  if (!token) return [];
-  const page = await getJson<Page<Record<string, unknown>>>("/datasources?connectorType=WEBHOOK&size=100", token).catch(
-    () => undefined,
-  );
-  return (page?.content ?? []).flatMap((dto) =>
-    typeof dto.id === "string" && typeof dto.name === "string" && isRecord(dto.webhook)
-      ? [{ id: dto.id, name: dto.name }]
-      : [],
-  );
+  if (!token) throw new PortalError("Anmeldung erforderlich", 401);
+  const page = await getJson<Page<Record<string, unknown>>>("/datasources?connectorType=WEBHOOK&size=100", token);
+  if (!Array.isArray(page?.content)) throw new PortalError("Keine gültige Antwort vom Portal", 502);
+  return webhookChoices(page.content);
 }

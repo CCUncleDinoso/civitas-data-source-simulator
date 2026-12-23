@@ -26,11 +26,18 @@ spec:
         runAsUser: 1000
         runAsGroup: 1000
         fsGroup: 1000
-      {{- with .Values.generator.restTlsSecret }}
+      {{- if or .Values.generator.restTlsSecret .Values.generator.webhookCaSecret }}
       volumes:
+      {{- with .Values.generator.webhookCaSecret }}
+        - name: webhook-ca
+          secret:
+            secretName: {{ . | quote }}
+      {{- end }}
+      {{- with .Values.generator.restTlsSecret }}
         - name: rest-tls
           secret:
             secretName: {{ . | quote }}
+      {{- end }}
       {{- end }}
       containers:
         - name: generator
@@ -42,12 +49,25 @@ spec:
             {{- if .Values.generator.restTlsSecret }}
             - name: mtls
               containerPort: 4443
+            {{- end }}
+          {{- if or .Values.generator.restTlsSecret .Values.generator.webhookCaSecret }}
           volumeMounts:
+            {{- if .Values.generator.webhookCaSecret }}
+            - name: webhook-ca
+              readOnly: true
+              mountPath: /etc/webhook-ca
+            {{- end }}
+            {{- if .Values.generator.restTlsSecret }}
             - name: rest-tls
               readOnly: true
               mountPath: /etc/rest-tls
             {{- end }}
+          {{- end }}
           env:
+            {{- if .Values.generator.webhookCaSecret }}
+            - name: NODE_EXTRA_CA_CERTS
+              value: /etc/webhook-ca/ca.crt
+            {{- end }}
             - name: WEBHOOK_ALLOWED_ORIGINS
               value: {{ join "," .Values.generator.webhookAllowedOrigins | quote }}
             {{- if .Values.generator.restTlsSecret }}
