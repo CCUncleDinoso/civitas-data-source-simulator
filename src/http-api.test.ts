@@ -114,12 +114,12 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function secure(path: string, client = false) {
+function secure(path: string, client = false, listener = https) {
   return new Promise<number | undefined>((resolve, reject) => {
     get(
       {
         hostname: "127.0.0.1",
-        port: port(https),
+        port: port(listener),
         path,
         ca: pem("ca.crt"),
         agent: false,
@@ -168,4 +168,23 @@ it("masks a webhook secret and sends one test request while paused", async () =>
     enabled: false,
     delivery: { requests: 1, accepted: 1, requestId: "trial" },
   });
+});
+
+it("serves Bearer HTTPS with only a standard TLS secret and refuses mTLS without a client CA", async () => {
+  const { createRestServer } = await import("./index.js");
+  const listener = createRestServer(file("server.crt"), file("server.key")).listen(0, "127.0.0.1");
+  try {
+    await once(listener, "listening");
+    await put("ordinary", { kind: "rest", auth: "bearer", secret: "demo" });
+    await put("mutual", {
+      kind: "rest",
+      auth: "mtls",
+      fingerprint: new X509Certificate(pem("client.crt")).fingerprint256.replaceAll(":", ""),
+    });
+    expect(await secure("/data/ordinary", false, listener)).toBe(200);
+    expect(await secure("/data/mutual", true, listener)).toBe(401);
+  } finally {
+    listener.close();
+    listener.closeAllConnections();
+  }
 });

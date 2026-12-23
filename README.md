@@ -329,8 +329,10 @@ An example transport for a paged endpoint is
   (64 hex digits). Set `REST_TLS_CERT`, `REST_TLS_KEY` and `REST_TLS_CA`
   to the server certificate, private key and trusted client CA PEM files.
   Only mTLS sources require a trusted client certificate and matching
-  fingerprint on `REST_TLS_PORT` (4443). Use TLS passthrough for mTLS. In Helm, `generator.restTlsSecret` names a
-  Secret with keys `tls.crt`, `tls.key` and `ca.crt`.
+  fingerprint on `REST_TLS_PORT` (4443). Use TLS passthrough for mTLS.
+  In Helm, set `generator.restTlsSecret` to a TLS Secret containing
+  `tls.crt` and `tls.key`. For mTLS also set `generator.restClientCaSecret`
+  to the Secret containing `ca.crt`. Both values may name the same Secret.
 - `pagination` defaults to `none`. The default page size is 100. Override it
   with `pageSize` or the request size parameter (1–10,000). `parameter` and
   `sizeParameter` rename the position and size parameters.

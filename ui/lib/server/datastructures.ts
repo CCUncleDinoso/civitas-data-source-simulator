@@ -48,10 +48,15 @@ export async function getDataStructures(): Promise<StructureResult> {
  * structure's current version, while a link may name another version, or none
  * (the marketplace links with the logical URN of the version a source uses).
  */
-export async function findDataStructure(urn?: string): Promise<PortalDataStructure | undefined> {
-  if (!urn) return undefined;
-  const { structures } = await getDataStructures();
-  return structures.find((s) => s.urn === urn) ?? structures.find((s) => logicalUrn(s.urn) === logicalUrn(urn));
+export async function findDataStructure(urn?: string) {
+  if (!urn) return { structure: undefined, notice: null };
+  const { structures, notice } = await getDataStructures();
+  const structure =
+    structures.find((s) => s.urn === urn) ?? structures.find((s) => logicalUrn(s.urn) === logicalUrn(urn));
+  return {
+    structure,
+    notice: structure ? null : (notice ?? "Datenstruktur nicht gefunden. Bitte die Felder manuell ergänzen."),
+  };
 }
 
 /** `urn:core:…:<name>:<disambiguator>:<version>` without its version; other URNs unchanged. */

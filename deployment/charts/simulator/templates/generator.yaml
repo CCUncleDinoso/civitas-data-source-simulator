@@ -34,6 +34,14 @@ spec:
             secretName: {{ . | quote }}
       {{- end }}
       {{- with .Values.generator.restTlsSecret }}
+        {{- with $.Values.generator.restClientCaSecret }}
+        - name: rest-client-ca
+          secret:
+            secretName: {{ . | quote }}
+            items:
+              - key: ca.crt
+                path: ca.crt
+        {{- end }}
         - name: rest-tls
           secret:
             secretName: {{ . | quote }}
@@ -58,6 +66,11 @@ spec:
               mountPath: /etc/webhook-ca
             {{- end }}
             {{- if .Values.generator.restTlsSecret }}
+            {{- if .Values.generator.restClientCaSecret }}
+            - name: rest-client-ca
+              readOnly: true
+              mountPath: /etc/rest-client-ca
+            {{- end }}
             - name: rest-tls
               readOnly: true
               mountPath: /etc/rest-tls
@@ -75,8 +88,10 @@ spec:
               value: /etc/rest-tls/tls.crt
             - name: REST_TLS_KEY
               value: /etc/rest-tls/tls.key
+            {{- if .Values.generator.restClientCaSecret }}
             - name: REST_TLS_CA
-              value: /etc/rest-tls/ca.crt
+              value: /etc/rest-client-ca/ca.crt
+            {{- end }}
             {{- end }}
             - name: PORT
               value: {{ .Values.generator.service.port | quote }}

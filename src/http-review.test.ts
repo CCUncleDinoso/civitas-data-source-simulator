@@ -61,6 +61,10 @@ it("pauses without a delivery failure", async () => {
 });
 
 it.each([
+  ["ERR_SSL_WRONG_VERSION_NUMBER", "TLS-Protokoll"],
+  ["EPROTO", "HTTPS"],
+  ["UND_ERR_SOCKET", "geschlossen"],
+  ["EHOSTUNREACH", "Netzwerk"],
   ["ENOTFOUND", "DNS"],
   ["ECONNREFUSED", "Zielport"],
   ["CERT_HAS_EXPIRED", "TLS"],
@@ -137,4 +141,16 @@ it("uses the HTTPS port for authenticated REST and OAuth token URLs", () => {
   expect(connector({ kind: "rest", auth: "oauth2" }, "/data/test", "Test").authentication.tokenUrl).toBe(
     "https://generator.example.org:4443/data/test/token",
   );
+});
+
+it("redacts a token before clipping detail and serializing nested violations", async () => {
+  vi.stubEnv("WEBHOOK_ALLOWED_ORIGINS", origin);
+  const secret = 'sensitive"\\token';
+  for (const problem of [{ detail: "a".repeat(1018) + secret }, { violations: [{ message: secret }] }]) {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(problem, { status: 422 })));
+    const stats = new Delivery();
+    await deliver({ ...webhook, secret }, [{}], stats, new AbortController().signal);
+    expect(stats.error).toContain("***");
+    expect(stats.error).not.toContain("sens");
+  }
 });

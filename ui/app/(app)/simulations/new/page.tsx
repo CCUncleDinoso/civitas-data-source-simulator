@@ -30,7 +30,10 @@ export default async function NewSimulationPage({
     getDefaultBrokerUrl(),
     source ? fetchPortalDataSource(source) : Promise.resolve(undefined),
   ]);
-  const ds = selected ?? (await findDataStructure(dataSource?.webhook ? dataSource.modelUrn : undefined));
+  const { structure: ds, notice } =
+    !selected.structure && dataSource?.webhook && dataSource.modelUrn && dataSource.modelUrn !== from
+      ? await findDataStructure(dataSource.modelUrn)
+      : selected;
   const draft = ds ? draftFromDataStructure(ds, brokerUrl) : undefined;
 
   return (
@@ -49,6 +52,7 @@ export default async function NewSimulationPage({
       {source && !dataSource && (
         <p role="alert">Die Datenquelle konnte nicht geladen werden. Bitte Portalzugriff prüfen.</p>
       )}
+      {notice && <p role="alert">{notice}</p>}
       <SimulationEditor
         key={`${ds?.urn ?? "blank"}:${dataSource?.id ?? ""}`}
         showWebhooks={portalConfigured()}

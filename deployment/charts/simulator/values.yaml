@@ -15,8 +15,10 @@ generator:
   webhookAllowedOrigins: []
   # Optional Secret with ca.crt to trust an additional CA for outgoing Node requests.
   webhookCaSecret: ""
-  # Server tls.crt, tls.key and client ca.crt for REST HTTPS and mTLS on 4443.
+  # Server tls.crt and tls.key for REST HTTPS on 4443.
   restTlsSecret: ""
+  # Optional Secret with ca.crt to verify client certificates for mTLS sources.
+  restClientCaSecret: ""
   replicaCount: 1
   image:
     repository: civitas-demo-data-generator

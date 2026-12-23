@@ -220,21 +220,27 @@ async function loadStoredSimulations(): Promise<void> {
   }
 }
 
+export function createRestServer(cert: string, key: string, ca?: string) {
+  return createServer(
+    {
+      cert: readFileSync(cert),
+      key: readFileSync(key),
+      ca: ca ? readFileSync(ca) : undefined,
+      requestCert: Boolean(ca),
+      // The data route checks authorization AND fingerprint for mTLS.
+      // Basic, Bearer and OAuth clients do not present certificates.
+      rejectUnauthorized: false,
+    },
+    express()
+      .use((_req, res, next) => (ready ? next() : res.sendStatus(503)))
+      .use(data),
+  );
+}
 export const tls = process.env.REST_TLS_CERT
-  ? createServer(
-      {
-        cert: readFileSync(process.env.REST_TLS_CERT),
-        key: readFileSync(process.env.REST_TLS_KEY!),
-        ca: process.env.REST_TLS_CA ? readFileSync(process.env.REST_TLS_CA) : undefined,
-        requestCert: Boolean(process.env.REST_TLS_CA),
-        // The data route checks authorization AND fingerprint for mTLS.
-        // Basic, Bearer and OAuth clients do not present certificates.
-        rejectUnauthorized: false,
-      },
-      express()
-        .use((_req, res, next) => (ready ? next() : res.sendStatus(503)))
-        .use(data),
-    ).listen({ port: Number(process.env.REST_TLS_PORT ?? 4443), host })
+  ? createRestServer(process.env.REST_TLS_CERT, process.env.REST_TLS_KEY!, process.env.REST_TLS_CA).listen({
+      port: Number(process.env.REST_TLS_PORT ?? 4443),
+      host,
+    })
   : null;
 
 export const server = app.listen({ port: PORT, host }, () => {

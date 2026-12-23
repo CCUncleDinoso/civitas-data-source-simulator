@@ -253,7 +253,19 @@ export async function listWebhooks() {
   if (!BASE_URL) return [];
   const token = await getAccessToken();
   if (!token) throw new PortalError("Anmeldung erforderlich", 401);
-  const page = await getJson<Page<Record<string, unknown>>>("/datasources?connectorType=WEBHOOK&size=100", token);
-  if (!Array.isArray(page?.content)) throw new PortalError("Keine gültige Antwort vom Portal", 502);
-  return webhookChoices(page.content);
+  const choices: ReturnType<typeof webhookChoices> = [];
+  for (let index = 0; ; index++) {
+    const page = await getJson<
+      Page<Record<string, unknown>> & { totalPages?: number; page?: { totalPages?: number }; last?: boolean }
+    >(`/datasources?connectorType=WEBHOOK&size=100&page=${index}`, token);
+    if (!Array.isArray(page?.content)) throw new PortalError("Keine gültige Antwort vom Portal", 502);
+    choices.push(...webhookChoices(page.content));
+    const totalPages = page.totalPages ?? page.page?.totalPages;
+    if (
+      !page.content.length ||
+      page.last === true ||
+      (totalPages === undefined ? page.last !== false : index + 1 >= totalPages)
+    )
+      return choices;
+  }
 }

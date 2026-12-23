@@ -23,7 +23,7 @@ export function checkDestination(t: Webhook) {
     throw new HttpConfigError("Webhook benötigt HTTPS.");
 }
 
-async function problem(response: Response) {
+async function problem(response: Response, redact: (text: string) => string) {
   const reader = response.body?.getReader();
   if (!reader) return "";
   try {
@@ -34,7 +34,12 @@ async function problem(response: Response) {
       if (chunk.done) break;
       text += decoder.decode(chunk.value, { stream: true });
     }
-    const { detail, title, errors, violations } = JSON.parse(text);
+    const { detail, title, errors, violations } = JSON.parse(text, (_key, value) => {
+      if (typeof value === "string") return redact(value);
+      if (value && typeof value === "object" && !Array.isArray(value))
+        return Object.fromEntries(Object.entries(value).map(([key, v]) => [redact(key), v]));
+      return value;
+    });
     return [detail ?? title, JSON.stringify(errors ?? violations)].filter(Boolean).join(" ").slice(0, 1024);
   } catch {
     return "";
@@ -57,9 +62,17 @@ function connectionError(error: unknown): string {
     case "ETIMEDOUT":
     case "UND_ERR_CONNECT_TIMEOUT":
       return "Zeitüberschreitung beim Verbindungsaufbau";
+    case "EHOSTUNREACH":
+    case "ENETUNREACH":
+      return "Ziel im Netzwerk nicht erreichbar";
+    case "EPROTO":
+      return "TLS-Protokollfehler. HTTPS und Zielport prüfen.";
+    case "UND_ERR_SOCKET":
+      return "Verbindung vom Ziel geschlossen";
     case "ECONNRESET":
       return "Verbindung vom Ziel zurückgesetzt";
     default:
+      if (code.startsWith("ERR_SSL_")) return "TLS-Protokollfehler. HTTPS und Zielport prüfen.";
       if (/CERT|TLS|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER/.test(code))
         return "TLS-Zertifikat nicht akzeptiert. Hostname und vertrauenswürdige CA prüfen.";
       return "Verbindung fehlgeschlagen";
@@ -98,7 +111,7 @@ export async function deliver(t: Webhook, rows: Record<string, unknown>[], stats
         return true;
       }
       stats.rejected++;
-      stats.error = redact(("HTTP " + response.status + " " + (await problem(response))).trim());
+      stats.error = redact(("HTTP " + response.status + " " + (await problem(response, redact))).trim());
       if (response.status < 500 && response.status !== 429 && response.status !== 408) return false;
     } catch (error) {
       if (signal.aborted) return false;
